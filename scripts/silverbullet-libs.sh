@@ -19,7 +19,6 @@ https://github.com/MrMugame/silversearch/releases/download/1.2.6/PLUG.md
 https://github.com/MrMugame/silverbullet-pdf/releases/download/1.1.6/PLUG.md
 https://github.com/silverbulletmd/silverbullet-markdown-prettify/releases/download/0.1.3/Prettify.md
 https://raw.githubusercontent.com/LogeshG5/silverbullet-excalidraw/2efa8c635ffb51709c52ed8913b0071f1c848a31/PLUG.md
-https://raw.githubusercontent.com/silverbulletmd/basic-search/2692f2fcb0a64ab636f66ea4a2aa0dbd85a3ffd3/PLUG.md
 "
 
 # Plain plugs (a single .plug.js without a library page): "<url> <path in the space>" per line.

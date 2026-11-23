@@ -135,8 +135,8 @@ podman-compose up -d silverbullet
 ```
 
 On start, the one-shot `silverbullet-libs` service runs `scripts/silverbullet-libs.sh`, which installs
-the pinned libraries (Mermaid, LaTeX Math, Silversearch, PDF Viewer, Markdown Prettify, Excalidraw,
-Basic Search) and the TreeView plug into the vault's `Library/` when they are missing. To update one,
+the pinned libraries (Mermaid, LaTeX Math, Silversearch, PDF Viewer, Markdown Prettify, Excalidraw)
+and the TreeView plug into the vault's `Library/` when they are missing. To update one,
 bump its URL in the script and delete its page in `Library/` (or update it from SilverBullet's
 Library Manager). The vault's `.gitignore` versions `Library/` whole, so a fresh clone works offline.
 

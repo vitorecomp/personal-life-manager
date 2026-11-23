@@ -152,6 +152,10 @@ services:
       - silverbullet-libs
     # SilverBullet runs as the owner of the folder mounted at /data. Under rootless podman your host
     # user is root inside, so the files it writes stay owned by you on the host.
+    environment:
+      # Don't copy the whole vault (thousands of files) into the browser: reads and saves go straight to
+      # the server. The vault lives on this machine, so offline use isn't needed.
+      SB_DISABLE_SERVICE_WORKER: "1"
     volumes:
       - ./data/second-brain:/data
     ports:

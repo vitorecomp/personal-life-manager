@@ -1,6 +1,8 @@
 //! `hermes gateway` SSE/runs client, `/mcp` (`rmcp`) tool server, Knights runner, and Vault watcher.
 
 pub mod companion;
+pub mod game;
+pub mod game_ai;
 pub mod gateway;
 pub mod knights;
 pub mod mcp;

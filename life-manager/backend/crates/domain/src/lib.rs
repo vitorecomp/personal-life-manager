@@ -7,6 +7,7 @@ pub mod dashboards;
 pub mod error;
 pub mod events;
 pub mod finance;
+pub mod game;
 pub mod goals;
 pub mod hermes;
 pub mod id;
@@ -29,6 +30,7 @@ pub use dashboards::*;
 pub use error::{ApiError, ApiErrorBody};
 pub use events::SystemEvent;
 pub use finance::*;
+pub use game::*;
 pub use goals::*;
 pub use hermes::*;
 pub use id::{

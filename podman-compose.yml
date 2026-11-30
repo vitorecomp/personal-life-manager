@@ -80,6 +80,14 @@ x-gateway-env: &gateway-env
   HERMES_GATEWAY_API_KEY: ${HERMES_GATEWAY_API_KEY:-}
   HERMES_GATEWAY_TIMEOUT_SECS: ${HERMES_GATEWAY_TIMEOUT_SECS:-300}
 
+# AI monster generator (/api/game/generate, Google's Gemini image model "Nano Banana"): only for the
+# processes that serve it. Empty values mean the defaults (see .env.example); no key = generator off.
+x-nanobanana-env: &nanobanana-env
+  NANOBANANA_API: ${NANOBANANA_API:-}
+  NANOBANANA_MODEL: ${NANOBANANA_MODEL:-}
+  NANOBANANA_ENDPOINT: ${NANOBANANA_ENDPOINT:-}
+  NANOBANANA_DAILY_LIMIT: ${NANOBANANA_DAILY_LIMIT:-}
+
 # The operator account (seeded at startup by the platform).
 x-admin-env: &admin-env
   HERMES_ADMIN_USER: ${HERMES_ADMIN_USER:-operator}
@@ -286,7 +294,7 @@ services:
     <<: *hermes-service
     command: ["/app/server", "serve", "intelligence"]
     environment:
-      <<: [*hermes-env, *gateway-env]
+      <<: [*hermes-env, *gateway-env, *nanobanana-env]
       HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8110
       DB_ROLE: svc_intelligence
     volumes:
@@ -323,7 +331,7 @@ services:
     profiles: ["mono"]
     container_name: hermes_os_server
     environment:
-      <<: [*hermes-env, *gateway-env, *admin-env]
+      <<: [*hermes-env, *gateway-env, *admin-env, *nanobanana-env]
       HERMES_SERVER_HOST: 0.0.0.0
       EVENT_BUS: local
       PORT: ${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}

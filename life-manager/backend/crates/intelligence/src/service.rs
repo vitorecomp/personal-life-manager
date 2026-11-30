@@ -12,7 +12,10 @@ use tokio::sync::{Mutex, RwLock, broadcast};
 use tokio_cron_scheduler::JobScheduler;
 use uuid::Uuid;
 
-use crate::DEFAULT_HERMES_GATEWAY_URL;
+use crate::{
+    DEFAULT_HERMES_GATEWAY_URL,
+    game_ai::{MonsterGenConfig, MonsterGenerator},
+};
 
 /// Connect timeout for requests to the Hermes gateway.
 pub const GATEWAY_CONNECT_TIMEOUT_SECS: u64 = 5;
@@ -41,6 +44,8 @@ pub struct IntelligenceService {
     pub http_client: reqwest::Client,
     pub dismissed_nudges: Arc<RwLock<HashSet<Uuid>>>,
     pub knight_scheduler: Arc<Mutex<Option<JobScheduler>>>,
+    /// The AI monster generator (`NANOBANANA_*`) and its per-process daily count.
+    pub monster_gen: Arc<MonsterGenerator>,
 }
 
 impl IntelligenceService {
@@ -86,6 +91,7 @@ impl IntelligenceService {
             http_client,
             dismissed_nudges: Arc::new(RwLock::new(HashSet::new())),
             knight_scheduler: Arc::new(Mutex::new(None)),
+            monster_gen: Arc::new(MonsterGenerator::from_env()),
         }
     }
 
@@ -107,6 +113,13 @@ impl IntelligenceService {
 
     pub fn with_gateway_api_key(mut self, api_key: Option<String>) -> Self {
         self.gateway_api_key = api_key;
+        self
+    }
+
+    /// Uses `config` for the AI monster generator instead of the `NANOBANANA_*` environment (with a
+    /// fresh daily count).
+    pub fn with_monster_gen_config(mut self, config: MonsterGenConfig) -> Self {
+        self.monster_gen = Arc::new(MonsterGenerator::new(config));
         self
     }
 

@@ -24,6 +24,7 @@ hermes-intelligence = { path = "crates/intelligence" }
 # Pre-verified M2 external crates (0 cmake / 0 clang / 0 aws-lc-sys)
 anyhow = "1.0.104"
 argon2 = "0.6.0"
+base64 = "0.22.1"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 dotenvy = "0.15.7"

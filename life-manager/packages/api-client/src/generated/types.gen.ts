@@ -463,6 +463,22 @@ export type CreateDashboardRequest = {
     title: string;
 };
 
+export type CreateGameAssetRequest = {
+    animations?: GameAnimationsPatch | null;
+    /**
+     * Default `true`.
+     */
+    enabled?: boolean | null;
+    energy: GameAssetEnergy;
+    kind?: GameAssetKind;
+    name: string;
+    /**
+     * The PNG, base64 (a `data:image/png;base64,` prefix is accepted).
+     */
+    sheet_png_base64: string;
+    tier: GameAssetTier;
+};
+
 export type CreateGoalCheckinRequest = {
     blockers_md?: string;
     checkin_date?: string | null;
@@ -708,6 +724,8 @@ export type DistillVaultRequest = {
 
 export type DistillVaultResponse = {
     created_at: string;
+    file_path?: string;
+    path?: string;
     title: string;
     vault_note_path: string;
 };
@@ -787,7 +805,144 @@ export type ForkHermesSessionRequest = {
     turn_index?: number | null;
 };
 
+/**
+ * One animation: `frames` frames of sheet row `row`, from column 0, at `fps`.
+ */
+export type GameAnimation = {
+    fps: number;
+    frames: number;
+    loop: boolean;
+    row: number;
+};
+
+export type GameAnimationPatch = {
+    fps?: number | null;
+    frames?: number | null;
+    loop?: boolean | null;
+    row?: number | null;
+};
+
+/**
+ * The three animations of a monster sheet (rows 0, 1, 2 by default).
+ */
+export type GameAnimations = {
+    death: GameAnimation;
+    hurt: GameAnimation;
+    idle: GameAnimation;
+};
+
+/**
+ * Animations in a request: any animation, and any field of it, may be left out (POST fills the
+ * gaps from the defaults, PATCH from the asset's current animations).
+ */
+export type GameAnimationsPatch = {
+    death?: GameAnimationPatch | null;
+    hurt?: GameAnimationPatch | null;
+    idle?: GameAnimationPatch | null;
+};
+
+/**
+ * A game asset (today: a monster) without its PNG bytes, which are at `sheet_url`.
+ */
+export type GameAsset = {
+    animations: GameAnimations;
+    /**
+     * Built-ins can be disabled or get new art, but not be deleted.
+     */
+    built_in: boolean;
+    created_at: string;
+    enabled: boolean;
+    energy: GameAssetEnergy;
+    frame_height: number;
+    frame_width: number;
+    id: string;
+    /**
+     * Built-in key (`slime`, `imp`, `golem`, `crowned_brute`); `null` for user assets.
+     */
+    key?: string | null;
+    kind: GameAssetKind;
+    name: string;
+    /**
+     * Still the bundled placeholder art (cleared when the sheet is replaced).
+     */
+    placeholder: boolean;
+    sheet_height: number;
+    /**
+     * `/api/game/assets/{id}/sheet.png?v=<updated_at as Unix epoch milliseconds>`.
+     */
+    sheet_url: string;
+    sheet_width: number;
+    tier: GameAssetTier;
+    updated_at: string;
+};
+
+/**
+ * Which kind of focus session a monster shows up for.
+ */
+export type GameAssetEnergy = 'quick' | 'shallow' | 'deep' | 'any';
+
+export type GameAssetKind = 'monster';
+
+export type GameAssetTier = 'normal' | 'elite' | 'boss';
+
+/**
+ * A pose drawn from the approved base: `idle_alt` (breathing in, slightly squashed), `hurt`
+ * (recoiling to the right), `death_fall` (collapsing), `death_down` (lying defeated).
+ */
+export type GameGeneratePose = 'idle_alt' | 'hurt' | 'death_fall' | 'death_down';
+
+/**
+ * What the AI monster generator draws: the reference creature, or one pose of an approved base.
+ */
+export type GameGenerateStep = 'reference' | 'pose';
+
 export type GatewayHealthMode = 'online' | 'offline_mock';
+
+/**
+ * `POST /api/game/generate`. `reference`: `prompt` and/or `reference_png_base64` (an image of the
+ * operator's to start from). `pose`: `pose` and `base_png_base64` (the approved base), `prompt`
+ * optional. Images are PNG or JPEG, at most 4 MB decoded (a `data:` URL prefix is accepted).
+ */
+export type GenerateGameImageRequest = {
+    /**
+     * `pose` step: the approved base image (required).
+     */
+    base_png_base64?: string | null;
+    pose?: GameGeneratePose | null;
+    /**
+     * The operator's description (up to 1000 characters); the server wraps it in its own prompt.
+     */
+    prompt?: string | null;
+    /**
+     * `reference` step: optional image to base the creature on.
+     */
+    reference_png_base64?: string | null;
+    step: GameGenerateStep;
+};
+
+/**
+ * One generated image, as the model returned it (usually a PNG; see `mime`).
+ */
+export type GenerateGameImageResponse = {
+    /**
+     * The image's MIME type as the provider reported it (usually `image/png`).
+     */
+    mime: string;
+    /**
+     * The image model that drew it.
+     */
+    model: string;
+    /**
+     * The image bytes, base64 (standard alphabet, padded).
+     */
+    png_base64: string;
+    pose?: GameGeneratePose | null;
+    /**
+     * Generations this server process still allows today (UTC day).
+     */
+    remaining_today: number;
+    step: GameGenerateStep;
+};
 
 export type Goal = {
     blueprint_pos?: BlueprintPos | null;
@@ -1144,6 +1299,11 @@ export type PillarWeights = {
     wealth: number;
 };
 
+/**
+ * Raw PNG bytes (`image/png`).
+ */
+export type PngBytes = Blob | File;
+
 export type PortfolioAsset = {
     alert_high_cents?: number | null;
     alert_low_cents?: number | null;
@@ -1219,6 +1379,7 @@ export type QuickCaptureParsed = {
     scheduled_date?: string | null;
     status: TaskStatus;
     tags: Array<string>;
+    title?: string;
 };
 
 export type QuoteRefreshResponse = {
@@ -1374,9 +1535,11 @@ export type SpacedReviewAction = 'complete' | 'snooze' | 'again';
 
 export type SpacedReviewDueItem = {
     course_title: string;
+    id: string;
     interval_days?: number;
     interval_label: string;
     lesson: CourseLesson;
+    lesson_id: string;
 };
 
 export type SpawnCourseTodoRequest = {
@@ -1674,6 +1837,8 @@ export type UpdateCourseLessonRequest = {
     duration_minutes?: number | null;
     external_url?: string | null;
     key_summary_md?: string | null;
+    next_review_date?: string | null;
+    review_stage?: number | null;
     sort_order?: number | null;
     status?: LessonStatus | null;
     title?: string | null;
@@ -1709,6 +1874,18 @@ export type UpdateDashboardRequest = {
     slug?: string | null;
     sort_order?: number | null;
     title?: string | null;
+};
+
+/**
+ * Any subset of the fields; replacing the sheet clears `placeholder`.
+ */
+export type UpdateGameAssetRequest = {
+    animations?: GameAnimationsPatch | null;
+    enabled?: boolean | null;
+    energy?: GameAssetEnergy | null;
+    name?: string | null;
+    sheet_png_base64?: string | null;
+    tier?: GameAssetTier | null;
 };
 
 export type UpdateGoalBlueprintPosRequest = {
@@ -1823,6 +2000,11 @@ export type UpdateServerRequest = {
     tags?: Array<string> | null;
 };
 
+/**
+ * PATCH body for a task. For the nullable fields (project, goal, course, lesson, parent task,
+ * vault note, scheduled/due date, estimate, energy, recurrence) an absent key leaves the value
+ * unchanged and an explicit `null` clears it; for the other fields `null` means unchanged.
+ */
 export type UpdateTaskRequest = {
     actual_seconds?: number | null;
     blocked_by_task_ids?: Array<string> | null;
@@ -3561,6 +3743,231 @@ export type CreatePortfolioSnapshotResponses = {
 };
 
 export type CreatePortfolioSnapshotResponse = CreatePortfolioSnapshotResponses[keyof CreatePortfolioSnapshotResponses];
+
+export type ListGameAssetsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only assets of this kind (monster)
+         */
+        kind?: GameAssetKind;
+    };
+    url: '/api/game/assets';
+};
+
+export type ListGameAssetsErrors = {
+    /**
+     * Unknown kind
+     */
+    400: ApiErrorBody;
+};
+
+export type ListGameAssetsError = ListGameAssetsErrors[keyof ListGameAssetsErrors];
+
+export type ListGameAssetsResponses = {
+    /**
+     * Every game asset, enabled or not: built-ins first, then by name (PNG bytes at sheet_url)
+     */
+    200: Array<GameAsset>;
+};
+
+export type ListGameAssetsResponse = ListGameAssetsResponses[keyof ListGameAssetsResponses];
+
+export type CreateGameAssetData = {
+    body: CreateGameAssetRequest;
+    path?: never;
+    query?: never;
+    url: '/api/game/assets';
+};
+
+export type CreateGameAssetErrors = {
+    /**
+     * Invalid name, animations or sheet (PNG of 32x32 frames, 96 px tall, width a multiple of 32 px covering the longest animation, at most 32 frames, at most 256 KB)
+     */
+    400: ApiErrorBody;
+};
+
+export type CreateGameAssetError = CreateGameAssetErrors[keyof CreateGameAssetErrors];
+
+export type CreateGameAssetResponses = {
+    /**
+     * Created user asset
+     */
+    201: GameAsset;
+};
+
+export type CreateGameAssetResponse = CreateGameAssetResponses[keyof CreateGameAssetResponses];
+
+export type DeleteGameAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Game asset UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/game/assets/{id}';
+};
+
+export type DeleteGameAssetErrors = {
+    /**
+     * Unknown asset
+     */
+    404: ApiErrorBody;
+    /**
+     * Built-in assets can't be deleted (disable them or replace their art)
+     */
+    409: ApiErrorBody;
+};
+
+export type DeleteGameAssetError = DeleteGameAssetErrors[keyof DeleteGameAssetErrors];
+
+export type DeleteGameAssetResponses = {
+    /**
+     * Deleted
+     */
+    204: void;
+};
+
+export type DeleteGameAssetResponse = DeleteGameAssetResponses[keyof DeleteGameAssetResponses];
+
+export type GetGameAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Game asset UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/game/assets/{id}';
+};
+
+export type GetGameAssetErrors = {
+    /**
+     * Unknown asset
+     */
+    404: ApiErrorBody;
+};
+
+export type GetGameAssetError = GetGameAssetErrors[keyof GetGameAssetErrors];
+
+export type GetGameAssetResponses = {
+    /**
+     * Game asset
+     */
+    200: GameAsset;
+};
+
+export type GetGameAssetResponse = GetGameAssetResponses[keyof GetGameAssetResponses];
+
+export type UpdateGameAssetData = {
+    body: UpdateGameAssetRequest;
+    path: {
+        /**
+         * Game asset UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/game/assets/{id}';
+};
+
+export type UpdateGameAssetErrors = {
+    /**
+     * Invalid name, animations or sheet
+     */
+    400: ApiErrorBody;
+    /**
+     * Unknown asset
+     */
+    404: ApiErrorBody;
+};
+
+export type UpdateGameAssetError = UpdateGameAssetErrors[keyof UpdateGameAssetErrors];
+
+export type UpdateGameAssetResponses = {
+    /**
+     * Updated asset (a new sheet clears placeholder)
+     */
+    200: GameAsset;
+};
+
+export type UpdateGameAssetResponse = UpdateGameAssetResponses[keyof UpdateGameAssetResponses];
+
+export type GetGameAssetSheetData = {
+    body?: never;
+    path: {
+        /**
+         * Game asset UUID
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Cache buster (updated_at, epoch milliseconds); ignored by the server
+         */
+        v?: string;
+    };
+    url: '/api/game/assets/{id}/sheet.png';
+};
+
+export type GetGameAssetSheetErrors = {
+    /**
+     * Unknown asset
+     */
+    404: ApiErrorBody;
+};
+
+export type GetGameAssetSheetError = GetGameAssetSheetErrors[keyof GetGameAssetSheetErrors];
+
+export type GetGameAssetSheetResponses = {
+    /**
+     * Sprite sheet PNG (Cache-Control: no-cache, ETag from updated_at)
+     */
+    200: PngBytes;
+};
+
+export type GetGameAssetSheetResponse = GetGameAssetSheetResponses[keyof GetGameAssetSheetResponses];
+
+export type GenerateGameImageData = {
+    body: GenerateGameImageRequest;
+    path?: never;
+    query?: never;
+    url: '/api/game/generate';
+};
+
+export type GenerateGameImageErrors = {
+    /**
+     * Invalid step or pose, missing prompt/base image, text over 1000 characters, or an input image that isn't a PNG/JPEG of at most 4 MB
+     */
+    400: ApiErrorBody;
+    /**
+     * daily_limit: NANOBANANA_DAILY_LIMIT generations used today (Retry-After: seconds until 00:00 UTC)
+     */
+    429: ApiErrorBody;
+    /**
+     * upstream: the image provider failed or returned no image (the key is never in the message)
+     */
+    502: ApiErrorBody;
+    /**
+     * not_configured: NANOBANANA_API is unset
+     */
+    503: ApiErrorBody;
+};
+
+export type GenerateGameImageError = GenerateGameImageErrors[keyof GenerateGameImageErrors];
+
+export type GenerateGameImageResponses = {
+    /**
+     * One image from the image model (NANOBANANA_MODEL): the reference creature, or the approved base in a pose (side view facing left, flat white background); remaining_today counts this process' generations left today
+     */
+    200: GenerateGameImageResponse;
+};
+
+export type GenerateGameImageResponse2 = GenerateGameImageResponses[keyof GenerateGameImageResponses];
 
 export type ListGoalsData = {
     body?: never;

@@ -482,6 +482,39 @@ impl AppState {
             }
         }
 
+        if roles.contains(&Role::GameAssetSeed) {
+            // Decorative: a failure is logged, the service still starts (the web game falls back
+            // to its bundled sheets).
+            match self.intelligence.seed_builtin_game_assets().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("game assets: inserted {n} built-in monster(s)"),
+                Err(e) => tracing::warn!("game assets: seeding the built-in monsters failed: {e}"),
+            }
+            // The AI monster generator (`/api/game/generate`) lives next to the assets. Only the
+            // endpoint's host is logged, never the key.
+            let generator = self.intelligence.monster_gen.config();
+            let hosts: Vec<String> = generator
+                .endpoint_urls()
+                .iter()
+                .map(|url| {
+                    reqwest::Url::parse(url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_string))
+                        .unwrap_or_else(|| "a custom endpoint".to_string())
+                })
+                .collect();
+            if hosts.is_empty() {
+                tracing::info!("game generator: off (NANOBANANA_API is unset)");
+            } else {
+                tracing::info!(
+                    "game generator: {} via {} (up to {} generations a day)",
+                    generator.model,
+                    hosts.join(", then "),
+                    generator.daily_limit
+                );
+            }
+        }
+
         // Derived-data workers (each recomputes fully at startup, then on `InternalEvent`s).
         if roles.contains(&Role::GoalRollups) {
             workers::spawn_goal_rollup_worker(self.life_ops.clone());
@@ -630,7 +663,7 @@ const FALLBACK_CSR_SHELL_HTML: &str = r#"<!DOCTYPE html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HERMES // OS</title>
+    <title>Personal Life Manager</title>
   </head>
   <body style="background:#08080B;color:#F6F6F4;margin:0;border-radius:0;">
     <div id="root"></div>

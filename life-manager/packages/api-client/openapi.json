@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "HERMES // OS API",
-    "description": "Unified Rust 2024 REST + SSE + /mcp API for HERMES // OS (Personal Life Manager & Second Brain)",
+    "title": "Personal Life Manager API",
+    "description": "Unified Rust 2024 REST + SSE + /mcp API for Personal Life Manager (Second Brain & Life Operations)",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -2617,6 +2617,357 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PortfolioSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/game/assets": {
+      "get": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "listGameAssets",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only assets of this kind (monster)",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GameAssetKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every game asset, enabled or not: built-ins first, then by name (PNG bytes at sheet_url)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GameAsset"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "createGameAsset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGameAssetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created user asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameAsset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, animations or sheet (PNG of 32x32 frames, 96 px tall, width a multiple of 32 px covering the longest animation, at most 32 frames, at most 256 KB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/game/assets/{id}": {
+      "get": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "getGameAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Game asset UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Game asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameAsset"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "deleteGameAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Game asset UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Unknown asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Built-in assets can't be deleted (disable them or replace their art)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "updateGameAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Game asset UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGameAssetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated asset (a new sheet clears placeholder)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameAsset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, animations or sheet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/game/assets/{id}/sheet.png": {
+      "get": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "getGameAssetSheet",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Game asset UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "Cache buster (updated_at, epoch milliseconds); ignored by the server",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sprite sheet PNG (Cache-Control: no-cache, ETag from updated_at)",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/PngBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched the ETag)"
+          },
+          "404": {
+            "description": "Unknown asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/game/generate": {
+      "post": {
+        "tags": [
+          "game"
+        ],
+        "operationId": "generateGameImage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateGameImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One image from the image model (NANOBANANA_MODEL): the reference creature, or the approved base in a pose (side view facing left, flat white background); remaining_today counts this process' generations left today",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateGameImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid step or pose, missing prompt/base image, text over 1000 characters, or an input image that isn't a PNG/JPEG of at most 4 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "daily_limit: NANOBANANA_DAILY_LIMIT generations used today (Retry-After: seconds until 00:00 UTC)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "upstream: the image provider failed or returned no image (the key is never in the message)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_configured: NANOBANANA_API is unset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -7800,6 +8151,51 @@
           }
         }
       },
+      "CreateGameAssetRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "energy",
+          "tier",
+          "sheet_png_base64"
+        ],
+        "properties": {
+          "animations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAnimationsPatch",
+                "description": "Default: idle 4 frames at 6 fps (looping), hurt 2 at 8, death 4 at 8."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Default `true`."
+          },
+          "energy": {
+            "$ref": "#/components/schemas/GameAssetEnergy"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GameAssetKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sheet_png_base64": {
+            "type": "string",
+            "description": "The PNG, base64 (a `data:image/png;base64,` prefix is accepted)."
+          },
+          "tier": {
+            "$ref": "#/components/schemas/GameAssetTier"
+          }
+        }
+      },
       "CreateGoalCheckinRequest": {
         "type": "object",
         "required": [
@@ -9187,12 +9583,349 @@
           }
         }
       },
+      "GameAnimation": {
+        "type": "object",
+        "description": "One animation: `frames` frames of sheet row `row`, from column 0, at `fps`.",
+        "required": [
+          "row",
+          "frames",
+          "fps",
+          "loop"
+        ],
+        "properties": {
+          "fps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "frames": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GameAnimationPatch": {
+        "type": "object",
+        "properties": {
+          "fps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "frames": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "loop": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GameAnimations": {
+        "type": "object",
+        "description": "The three animations of a monster sheet (rows 0, 1, 2 by default).",
+        "required": [
+          "idle",
+          "hurt",
+          "death"
+        ],
+        "properties": {
+          "death": {
+            "$ref": "#/components/schemas/GameAnimation"
+          },
+          "hurt": {
+            "$ref": "#/components/schemas/GameAnimation"
+          },
+          "idle": {
+            "$ref": "#/components/schemas/GameAnimation"
+          }
+        }
+      },
+      "GameAnimationsPatch": {
+        "type": "object",
+        "description": "Animations in a request: any animation, and any field of it, may be left out (POST fills the\ngaps from the defaults, PATCH from the asset's current animations).",
+        "properties": {
+          "death": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAnimationPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hurt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAnimationPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAnimationPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "GameAsset": {
+        "type": "object",
+        "description": "A game asset (today: a monster) without its PNG bytes, which are at `sheet_url`.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "built_in",
+          "placeholder",
+          "enabled",
+          "energy",
+          "tier",
+          "frame_width",
+          "frame_height",
+          "animations",
+          "sheet_url",
+          "sheet_width",
+          "sheet_height",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "animations": {
+            "$ref": "#/components/schemas/GameAnimations"
+          },
+          "built_in": {
+            "type": "boolean",
+            "description": "Built-ins can be disabled or get new art, but not be deleted."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "energy": {
+            "$ref": "#/components/schemas/GameAssetEnergy"
+          },
+          "frame_height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "frame_width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Built-in key (`slime`, `imp`, `golem`, `crowned_brute`); `null` for user assets."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GameAssetKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "boolean",
+            "description": "Still the bundled placeholder art (cleared when the sheet is replaced)."
+          },
+          "sheet_height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sheet_url": {
+            "type": "string",
+            "description": "`/api/game/assets/{id}/sheet.png?v=<updated_at as Unix epoch milliseconds>`."
+          },
+          "sheet_width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/GameAssetTier"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GameAssetEnergy": {
+        "type": "string",
+        "description": "Which kind of focus session a monster shows up for.",
+        "enum": [
+          "quick",
+          "shallow",
+          "deep",
+          "any"
+        ]
+      },
+      "GameAssetKind": {
+        "type": "string",
+        "enum": [
+          "monster"
+        ]
+      },
+      "GameAssetTier": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "elite",
+          "boss"
+        ]
+      },
+      "GameGeneratePose": {
+        "type": "string",
+        "description": "A pose drawn from the approved base: `idle_alt` (breathing in, slightly squashed), `hurt`\n(recoiling to the right), `death_fall` (collapsing), `death_down` (lying defeated).",
+        "enum": [
+          "idle_alt",
+          "hurt",
+          "death_fall",
+          "death_down"
+        ]
+      },
+      "GameGenerateStep": {
+        "type": "string",
+        "description": "What the AI monster generator draws: the reference creature, or one pose of an approved base.",
+        "enum": [
+          "reference",
+          "pose"
+        ]
+      },
       "GatewayHealthMode": {
         "type": "string",
         "enum": [
           "online",
           "offline_mock"
         ]
+      },
+      "GenerateGameImageRequest": {
+        "type": "object",
+        "description": "`POST /api/game/generate`. `reference`: `prompt` and/or `reference_png_base64` (an image of the\noperator's to start from). `pose`: `pose` and `base_png_base64` (the approved base), `prompt`\noptional. Images are PNG or JPEG, at most 4 MB decoded (a `data:` URL prefix is accepted).",
+        "required": [
+          "step"
+        ],
+        "properties": {
+          "base_png_base64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`pose` step: the approved base image (required)."
+          },
+          "pose": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameGeneratePose",
+                "description": "Required for `step: \"pose\"`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's description (up to 1000 characters); the server wraps it in its own prompt."
+          },
+          "reference_png_base64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`reference` step: optional image to base the creature on."
+          },
+          "step": {
+            "$ref": "#/components/schemas/GameGenerateStep"
+          }
+        }
+      },
+      "GenerateGameImageResponse": {
+        "type": "object",
+        "description": "One generated image, as the model returned it (usually a PNG; see `mime`).",
+        "required": [
+          "png_base64",
+          "mime",
+          "model",
+          "step",
+          "remaining_today"
+        ],
+        "properties": {
+          "mime": {
+            "type": "string",
+            "description": "The image's MIME type as the provider reported it (usually `image/png`)."
+          },
+          "model": {
+            "type": "string",
+            "description": "The image model that drew it."
+          },
+          "png_base64": {
+            "type": "string",
+            "description": "The image bytes, base64 (standard alphabet, padded)."
+          },
+          "pose": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameGeneratePose",
+                "description": "The pose drawn (`null` for `reference`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining_today": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Generations this server process still allows today (UTC day).",
+            "minimum": 0
+          },
+          "step": {
+            "$ref": "#/components/schemas/GameGenerateStep"
+          }
+        }
       },
       "Goal": {
         "type": "object",
@@ -10714,6 +11447,11 @@
             "format": "double"
           }
         }
+      },
+      "PngBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "Raw PNG bytes (`image/png`)."
       },
       "PortfolioAsset": {
         "type": "object",
@@ -13385,6 +14123,60 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "UpdateGameAssetRequest": {
+        "type": "object",
+        "description": "Any subset of the fields; replacing the sheet clears `placeholder`.",
+        "properties": {
+          "animations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAnimationsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "energy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAssetEnergy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sheet_png_base64": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GameAssetTier"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }

@@ -16,6 +16,7 @@ hermes-life-ops.workspace = true
 
 anyhow.workspace = true
 axum.workspace = true
+base64.workspace = true
 chrono.workspace = true
 eventsource-stream.workspace = true
 futures.workspace = true

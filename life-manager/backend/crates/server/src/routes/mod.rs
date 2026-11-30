@@ -10,6 +10,7 @@ use crate::{AppState, topology::Service};
 pub mod courses;
 pub mod dashboards;
 pub mod finance;
+pub mod game;
 pub mod goals;
 pub mod intelligence;
 pub mod internal;
@@ -97,7 +98,7 @@ pub fn for_service(service: Service) -> Routes {
         Service::Finance => finance::routes(),
         Service::Dashboards => dashboards::routes(),
         Service::Servers => servers::routes(),
-        Service::Intelligence => intelligence::routes(),
+        Service::Intelligence => intelligence::routes().merge(game::routes()),
     }
 }
 

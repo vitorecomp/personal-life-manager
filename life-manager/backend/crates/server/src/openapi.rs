@@ -1052,6 +1052,124 @@ pub async fn doc_create_companion_phrase() {}
 pub async fn doc_delete_companion_phrase() {}
 
 // =============================================================================
+// 6b. Top-bar Idle Game Assets
+// =============================================================================
+
+/// Raw PNG bytes (`image/png`).
+#[derive(utoipa::ToSchema)]
+#[schema(value_type = String, format = Binary)]
+pub struct PngBytes(Vec<u8>);
+
+#[utoipa::path(
+    get,
+    path = "/api/game/assets",
+    operation_id = "listGameAssets",
+    tag = "game",
+    params(
+        ("kind" = Option<GameAssetKind>, Query, description = "Only assets of this kind (monster)")
+    ),
+    responses(
+        (status = 200, description = "Every game asset, enabled or not: built-ins first, then by name (PNG bytes at sheet_url)", body = Vec<GameAsset>),
+        (status = 400, description = "Unknown kind", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_list_game_assets() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/game/assets",
+    operation_id = "createGameAsset",
+    tag = "game",
+    request_body = CreateGameAssetRequest,
+    responses(
+        (status = 201, description = "Created user asset", body = GameAsset),
+        (status = 400, description = "Invalid name, animations or sheet (PNG of 32x32 frames, 96 px tall, width a multiple of 32 px covering the longest animation, at most 32 frames, at most 256 KB)", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_create_game_asset() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/game/assets/{id}",
+    operation_id = "getGameAsset",
+    tag = "game",
+    params(
+        ("id" = Uuid, Path, description = "Game asset UUID")
+    ),
+    responses(
+        (status = 200, description = "Game asset", body = GameAsset),
+        (status = 404, description = "Unknown asset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_game_asset() {}
+
+#[utoipa::path(
+    patch,
+    path = "/api/game/assets/{id}",
+    operation_id = "updateGameAsset",
+    tag = "game",
+    params(
+        ("id" = Uuid, Path, description = "Game asset UUID")
+    ),
+    request_body = UpdateGameAssetRequest,
+    responses(
+        (status = 200, description = "Updated asset (a new sheet clears placeholder)", body = GameAsset),
+        (status = 400, description = "Invalid name, animations or sheet", body = ApiErrorBody),
+        (status = 404, description = "Unknown asset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_update_game_asset() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/game/assets/{id}",
+    operation_id = "deleteGameAsset",
+    tag = "game",
+    params(
+        ("id" = Uuid, Path, description = "Game asset UUID")
+    ),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 404, description = "Unknown asset", body = ApiErrorBody),
+        (status = 409, description = "Built-in assets can't be deleted (disable them or replace their art)", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_delete_game_asset() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/game/assets/{id}/sheet.png",
+    operation_id = "getGameAssetSheet",
+    tag = "game",
+    params(
+        ("id" = Uuid, Path, description = "Game asset UUID"),
+        ("v" = Option<String>, Query, description = "Cache buster (updated_at, epoch milliseconds); ignored by the server")
+    ),
+    responses(
+        (status = 200, description = "Sprite sheet PNG (Cache-Control: no-cache, ETag from updated_at)", content_type = "image/png", body = PngBytes),
+        (status = 304, description = "Not modified (If-None-Match matched the ETag)"),
+        (status = 404, description = "Unknown asset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_game_asset_sheet() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/game/generate",
+    operation_id = "generateGameImage",
+    tag = "game",
+    request_body = GenerateGameImageRequest,
+    responses(
+        (status = 200, description = "One image from the image model (NANOBANANA_MODEL): the reference creature, or the approved base in a pose (side view facing left, flat white background); remaining_today counts this process' generations left today", body = GenerateGameImageResponse),
+        (status = 400, description = "Invalid step or pose, missing prompt/base image, text over 1000 characters, or an input image that isn't a PNG/JPEG of at most 4 MB", body = ApiErrorBody),
+        (status = 429, description = "daily_limit: NANOBANANA_DAILY_LIMIT generations used today (Retry-After: seconds until 00:00 UTC)", body = ApiErrorBody),
+        (status = 502, description = "upstream: the image provider failed or returned no image (the key is never in the message)", body = ApiErrorBody),
+        (status = 503, description = "not_configured: NANOBANANA_API is unset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_generate_game_image() {}
+
+// =============================================================================
 // 7. Todos, Projects & Focus Timer (F13)
 // =============================================================================
 
@@ -2446,9 +2564,9 @@ pub async fn doc_create_portfolio_snapshot() {}
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "HERMES // OS API",
+        title = "Personal Life Manager API",
         version = "1.0.0",
-        description = "Unified Rust 2024 REST + SSE + /mcp API for HERMES // OS (Personal Life Manager & Second Brain)"
+        description = "Unified Rust 2024 REST + SSE + /mcp API for Personal Life Manager (Second Brain & Life Operations)"
     ),
     modifiers(&SecurityAddon),
     paths(
@@ -2533,6 +2651,14 @@ pub async fn doc_create_portfolio_snapshot() {}
         doc_list_companion_phrases,
         doc_create_companion_phrase,
         doc_delete_companion_phrase,
+        // 6b. Top-bar Idle Game Assets
+        doc_list_game_assets,
+        doc_create_game_asset,
+        doc_get_game_asset,
+        doc_update_game_asset,
+        doc_delete_game_asset,
+        doc_get_game_asset_sheet,
+        doc_generate_game_image,
         // 7. Todos, Projects & Focus Timer
         doc_list_projects,
         doc_create_project,
@@ -2744,6 +2870,21 @@ pub async fn doc_create_portfolio_snapshot() {}
             FireSimulationRequest,
             PortfolioSnapshot,
             CreatePortfolioSnapshotRequest,
+            // game.rs (14)
+            GameAssetKind,
+            GameAssetEnergy,
+            GameAssetTier,
+            GameAnimation,
+            GameAnimations,
+            GameAnimationPatch,
+            GameAnimationsPatch,
+            GameAsset,
+            CreateGameAssetRequest,
+            UpdateGameAssetRequest,
+            GameGenerateStep,
+            GameGeneratePose,
+            GenerateGameImageRequest,
+            GenerateGameImageResponse,
             // goals.rs (26)
             CycleStatus,
             GoalPillar,
@@ -2943,6 +3084,10 @@ mod tests {
             "/api/companion/nudges",
             "/api/companion/nudges/{id}/dismiss",
             "/api/companion/phrases",
+            "/api/game/assets",
+            "/api/game/assets/{id}",
+            "/api/game/assets/{id}/sheet.png",
+            "/api/game/generate",
             "/api/mcp/approvals",
             "/api/mcp/undo",
             "/api/vault/notes",

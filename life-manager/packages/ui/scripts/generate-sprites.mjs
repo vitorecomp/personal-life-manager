@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { writeGuildArt } from './guild-art.mjs';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -2500,7 +2501,19 @@ function main() {
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const outDir = resolve(rootDir, 'src/assets/sprites');
   mkdirSync(outDir, { recursive: true });
+  // `--guild-only` regenerates just the guild art (and leaves every other sheet untouched).
+  if (!process.argv.includes('--guild-only')) generateCoreAndGameArt(rootDir, outDir);
 
+  // Guild art: isometric hall atlas, champion marks, knight + visitor placeholder sheets and portraits.
+  const guildDir = resolve(outDir, 'guild');
+  mkdirSync(resolve(guildDir, 'characters'), { recursive: true });
+  const guild = writeGuildArt(guildDir, encodeRgbaPng, (file, data) => writeFileSync(file, data));
+  console.log(
+    `Generated guild art in ${guildDir}: iso-tiles ${guild.iso.w}x${guild.iso.h}, champion-marks ${guild.marks.w}x${guild.marks.h}, ${guild.characters.length} character sheets`,
+  );
+}
+
+function generateCoreAndGameArt(rootDir, outDir) {
   const mini = buildFrierenMini();
   writeFileSync(resolve(outDir, 'frieren-mini.png'), mini.png);
   writeFileSync(resolve(outDir, 'frieren-mini.json'), `${JSON.stringify(mini.descriptor, null, 2)}\n`);

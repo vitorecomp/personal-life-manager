@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "app": "hermes-guild-character-v1",
+    "version": "1.0.0",
+    "format": "RGBA8888",
+    "size": {
+      "w": 288,
+      "h": 384
+    },
+    "frameSize": {
+      "w": 48,
+      "h": 48
+    },
+    "anchor": {
+      "x": 24,
+      "y": 45
+    },
+    "portraitSize": {
+      "w": 96,
+      "h": 96
+    },
+    "sleepZ": 6,
+    "scale": 2
+  },
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 5,
+      "loop": true
+    },
+    "walk_se": {
+      "row": 1,
+      "frames": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "walk_ne": {
+      "row": 2,
+      "frames": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "work": {
+      "row": 3,
+      "frames": 4,
+      "fps": 8,
+      "loop": true
+    },
+    "kneel": {
+      "row": 4,
+      "frames": 2,
+      "fps": 2,
+      "loop": true
+    },
+    "sleep": {
+      "row": 5,
+      "frames": 2,
+      "fps": 2,
+      "loop": true
+    },
+    "slump": {
+      "row": 6,
+      "frames": 2,
+      "fps": 2,
+      "loop": true
+    },
+    "victory": {
+      "row": 7,
+      "frames": 4,
+      "fps": 8,
+      "loop": false
+    }
+  }
+}

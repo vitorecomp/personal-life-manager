@@ -1,0 +1,39 @@
+{
+  "meta": {
+    "app": "hermes-guild-marks-v1",
+    "version": "1.0.0",
+    "image": "champion-marks.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 163,
+      "h": 18
+    },
+    "scale": 2
+  },
+  "marks": {
+    "circle": {
+      "x": 0,
+      "y": 0,
+      "w": 34,
+      "h": 18,
+      "frames": 4,
+      "fps": 6,
+      "anchor": {
+        "x": 17,
+        "y": 9
+      }
+    },
+    "sigil": {
+      "x": 137,
+      "y": 0,
+      "w": 13,
+      "h": 16,
+      "frames": 2,
+      "fps": 2,
+      "anchor": {
+        "x": 6,
+        "y": 16
+      }
+    }
+  }
+}

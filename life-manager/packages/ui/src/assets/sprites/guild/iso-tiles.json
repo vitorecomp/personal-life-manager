@@ -1,0 +1,980 @@
+{
+  "meta": {
+    "app": "hermes-guild-iso-v1",
+    "version": "1.0.0",
+    "image": "iso-tiles.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 512,
+      "h": 163
+    },
+    "tile": {
+      "w": 32,
+      "h": 16
+    },
+    "scale": 2
+  },
+  "tiles": {
+    "floor_stone_a": {
+      "x": 262,
+      "y": 125,
+      "w": 32,
+      "h": 16,
+      "anchor": {
+        "x": 16,
+        "y": 8
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -100,
+      "tileable": true
+    },
+    "floor_stone_b": {
+      "x": 295,
+      "y": 125,
+      "w": 32,
+      "h": 16,
+      "anchor": {
+        "x": 16,
+        "y": 8
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -100,
+      "tileable": true
+    },
+    "floor_stone_c": {
+      "x": 328,
+      "y": 125,
+      "w": 32,
+      "h": 16,
+      "anchor": {
+        "x": 16,
+        "y": 8
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -100,
+      "tileable": true
+    },
+    "floor_stone_d": {
+      "x": 361,
+      "y": 125,
+      "w": 32,
+      "h": 16,
+      "anchor": {
+        "x": 16,
+        "y": 8
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -100,
+      "tileable": true
+    },
+    "floor_wood_a": {
+      "x": 394,
+      "y": 125,
+      "w": 32,
+      "h": 16,
+      "anchor": {
+        "x": 16,
+        "y": 8
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -100,
+      "tileable": true
+    },
+    "floor_wood_b": {
+      "x": 427,
+      "y": 125,
+      "w": 32,
+      "h": 16,
+      "anchor": {
+        "x": 16,
+        "y": 8
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -100,
+      "tileable": true
+    },
+    "floor_edge_x": {
+      "x": 460,
+      "y": 125,
+      "w": 16,
+      "h": 15,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -99
+    },
+    "floor_edge_y": {
+      "x": 477,
+      "y": 125,
+      "w": 17,
+      "h": 15,
+      "anchor": {
+        "x": 16,
+        "y": 0
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -99
+    },
+    "wall_n": {
+      "x": 61,
+      "y": 0,
+      "w": 21,
+      "h": 63,
+      "anchor": {
+        "x": 1,
+        "y": 62
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "n"
+    },
+    "wall_w": {
+      "x": 105,
+      "y": 0,
+      "w": 21,
+      "h": 63,
+      "anchor": {
+        "x": 20,
+        "y": 62
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "w"
+    },
+    "wall_n_short": {
+      "x": 100,
+      "y": 125,
+      "w": 21,
+      "h": 26,
+      "anchor": {
+        "x": 1,
+        "y": 25
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "n"
+    },
+    "wall_w_short": {
+      "x": 122,
+      "y": 125,
+      "w": 21,
+      "h": 26,
+      "anchor": {
+        "x": 20,
+        "y": 25
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "w"
+    },
+    "wall_n_window": {
+      "x": 83,
+      "y": 0,
+      "w": 21,
+      "h": 63,
+      "anchor": {
+        "x": 1,
+        "y": 62
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "n"
+    },
+    "wall_w_window": {
+      "x": 127,
+      "y": 0,
+      "w": 21,
+      "h": 63,
+      "anchor": {
+        "x": 20,
+        "y": 62
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "w"
+    },
+    "door_n": {
+      "x": 17,
+      "y": 0,
+      "w": 21,
+      "h": 63,
+      "anchor": {
+        "x": 1,
+        "y": 62
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "n"
+    },
+    "door_w": {
+      "x": 39,
+      "y": 0,
+      "w": 21,
+      "h": 63,
+      "anchor": {
+        "x": 20,
+        "y": 62
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -60,
+      "mount": "w"
+    },
+    "wall_corner": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 72,
+      "anchor": {
+        "x": 8,
+        "y": 71
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -59.5
+    },
+    "wall_corner_short": {
+      "x": 328,
+      "y": 73,
+      "w": 16,
+      "h": 35,
+      "anchor": {
+        "x": 8,
+        "y": 34
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -59.5
+    },
+    "banner_n": {
+      "x": 419,
+      "y": 0,
+      "w": 13,
+      "h": 54,
+      "anchor": {
+        "x": 0,
+        "y": 53
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -40,
+      "mount": "n",
+      "tint": "crest"
+    },
+    "banner_w": {
+      "x": 433,
+      "y": 0,
+      "w": 14,
+      "h": 54,
+      "anchor": {
+        "x": 13,
+        "y": 53
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -40,
+      "mount": "w",
+      "tint": "crest"
+    },
+    "torch_n": {
+      "x": 448,
+      "y": 0,
+      "w": 16,
+      "h": 51,
+      "anchor": {
+        "x": 1,
+        "y": 50
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -40,
+      "frames": 4,
+      "fps": 8,
+      "mount": "n"
+    },
+    "torch_w": {
+      "x": 0,
+      "y": 73,
+      "w": 16,
+      "h": 51,
+      "anchor": {
+        "x": 14,
+        "y": 50
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -40,
+      "frames": 4,
+      "fps": 8,
+      "mount": "w"
+    },
+    "rug": {
+      "x": 0,
+      "y": 125,
+      "w": 56,
+      "h": 28,
+      "anchor": {
+        "x": 28,
+        "y": 14
+      },
+      "footprint": {
+        "w": 2,
+        "h": 2
+      },
+      "zOffset": -90
+    },
+    "rug_large": {
+      "x": 149,
+      "y": 0,
+      "w": 120,
+      "h": 60,
+      "anchor": {
+        "x": 60,
+        "y": 30
+      },
+      "footprint": {
+        "w": 4,
+        "h": 4
+      },
+      "zOffset": -90
+    },
+    "char_shadow": {
+      "x": 6,
+      "y": 154,
+      "w": 18,
+      "h": 8,
+      "anchor": {
+        "x": 9,
+        "y": 4
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": -80
+    },
+    "quest_board": {
+      "x": 199,
+      "y": 73,
+      "w": 22,
+      "h": 42,
+      "anchor": {
+        "x": 12,
+        "y": 37
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 1.5,
+          "facing": "ne",
+          "pose": "idle"
+        }
+      ],
+      "pins": [
+        {
+          "x": 7,
+          "y": 10
+        },
+        {
+          "x": 10,
+          "y": 12
+        },
+        {
+          "x": 14,
+          "y": 14
+        },
+        {
+          "x": 7,
+          "y": 18
+        },
+        {
+          "x": 10,
+          "y": 20
+        },
+        {
+          "x": 14,
+          "y": 22
+        }
+      ]
+    },
+    "quest_scroll": {
+      "x": 506,
+      "y": 125,
+      "w": 5,
+      "h": 9,
+      "anchor": {
+        "x": 2,
+        "y": 1
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "decal": true
+    },
+    "quest_scroll_urgent": {
+      "x": 0,
+      "y": 154,
+      "w": 5,
+      "h": 9,
+      "anchor": {
+        "x": 2,
+        "y": 1
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "decal": true
+    },
+    "war_table": {
+      "x": 222,
+      "y": 73,
+      "w": 58,
+      "h": 42,
+      "anchor": {
+        "x": 29,
+        "y": 29
+      },
+      "footprint": {
+        "w": 2,
+        "h": 2
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 1.5,
+          "dy": -0.5,
+          "facing": "sw",
+          "pose": "work"
+        },
+        {
+          "dx": -0.5,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "work"
+        },
+        {
+          "dx": 0.5,
+          "dy": 2.5,
+          "facing": "ne",
+          "pose": "work"
+        },
+        {
+          "dx": 2.5,
+          "dy": 1.5,
+          "facing": "nw",
+          "pose": "work"
+        },
+        {
+          "dx": 0.5,
+          "dy": -0.5,
+          "facing": "sw",
+          "pose": "work"
+        },
+        {
+          "dx": 1.5,
+          "dy": 2.5,
+          "facing": "ne",
+          "pose": "work"
+        },
+        {
+          "dx": -0.5,
+          "dy": 1.5,
+          "facing": "se",
+          "pose": "work"
+        },
+        {
+          "dx": 2.5,
+          "dy": 0.5,
+          "facing": "nw",
+          "pose": "work"
+        }
+      ]
+    },
+    "council_table": {
+      "x": 430,
+      "y": 73,
+      "w": 42,
+      "h": 31,
+      "anchor": {
+        "x": 21,
+        "y": 25
+      },
+      "footprint": {
+        "w": 2,
+        "h": 2
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 1.5,
+          "dy": -0.5,
+          "facing": "sw",
+          "pose": "idle"
+        },
+        {
+          "dx": -0.5,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "idle"
+        },
+        {
+          "dx": 0.5,
+          "dy": 2.5,
+          "facing": "ne",
+          "pose": "idle"
+        },
+        {
+          "dx": 2.5,
+          "dy": 1.5,
+          "facing": "nw",
+          "pose": "idle"
+        },
+        {
+          "dx": 0.5,
+          "dy": -0.5,
+          "facing": "sw",
+          "pose": "idle"
+        },
+        {
+          "dx": 1.5,
+          "dy": 2.5,
+          "facing": "ne",
+          "pose": "idle"
+        },
+        {
+          "dx": -0.5,
+          "dy": 1.5,
+          "facing": "se",
+          "pose": "idle"
+        },
+        {
+          "dx": 2.5,
+          "dy": 0.5,
+          "facing": "nw",
+          "pose": "idle"
+        }
+      ]
+    },
+    "chair_se": {
+      "x": 144,
+      "y": 125,
+      "w": 15,
+      "h": 24,
+      "anchor": {
+        "x": 8,
+        "y": 20
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "slump"
+        }
+      ]
+    },
+    "chair_sw": {
+      "x": 160,
+      "y": 125,
+      "w": 15,
+      "h": 24,
+      "anchor": {
+        "x": 7,
+        "y": 20
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 0.5,
+          "facing": "sw",
+          "pose": "slump"
+        }
+      ]
+    },
+    "chair_ne": {
+      "x": 211,
+      "y": 125,
+      "w": 15,
+      "h": 21,
+      "anchor": {
+        "x": 8,
+        "y": 17
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 0.5,
+          "facing": "ne",
+          "pose": "slump"
+        }
+      ],
+      "occupantBehind": true
+    },
+    "chair_nw": {
+      "x": 227,
+      "y": 125,
+      "w": 15,
+      "h": 21,
+      "anchor": {
+        "x": 7,
+        "y": 17
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 0.5,
+          "facing": "nw",
+          "pose": "slump"
+        }
+      ],
+      "occupantBehind": true
+    },
+    "bed": {
+      "x": 281,
+      "y": 73,
+      "w": 46,
+      "h": 40,
+      "anchor": {
+        "x": 23,
+        "y": 28
+      },
+      "footprint": {
+        "w": 2,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 1,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "sleep"
+        }
+      ]
+    },
+    "infirmary_cot": {
+      "x": 57,
+      "y": 125,
+      "w": 42,
+      "h": 26,
+      "anchor": {
+        "x": 21,
+        "y": 16
+      },
+      "footprint": {
+        "w": 2,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 1,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "sleep"
+        },
+        {
+          "dx": 1.68,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "slump"
+        }
+      ]
+    },
+    "forge_hearth": {
+      "x": 270,
+      "y": 0,
+      "w": 37,
+      "h": 59,
+      "anchor": {
+        "x": 22,
+        "y": 48
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "frames": 4,
+      "fps": 6
+    },
+    "anvil": {
+      "x": 176,
+      "y": 125,
+      "w": 21,
+      "h": 22,
+      "anchor": {
+        "x": 12,
+        "y": 19
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": -0.5,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "work"
+        }
+      ]
+    },
+    "shrine_altar": {
+      "x": 110,
+      "y": 73,
+      "w": 22,
+      "h": 43,
+      "anchor": {
+        "x": 11,
+        "y": 37
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "frames": 4,
+      "fps": 5,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 1.5,
+          "facing": "ne",
+          "pose": "kneel"
+        }
+      ]
+    },
+    "tavern_table": {
+      "x": 243,
+      "y": 125,
+      "w": 18,
+      "h": 21,
+      "anchor": {
+        "x": 9,
+        "y": 18
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": -0.5,
+          "facing": "sw",
+          "pose": "slump"
+        },
+        {
+          "dx": -0.5,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "slump"
+        },
+        {
+          "dx": 1.5,
+          "dy": 0.5,
+          "facing": "nw",
+          "pose": "slump"
+        },
+        {
+          "dx": 0.5,
+          "dy": 1.5,
+          "facing": "ne",
+          "pose": "slump"
+        }
+      ]
+    },
+    "stool": {
+      "x": 495,
+      "y": 125,
+      "w": 10,
+      "h": 11,
+      "anchor": {
+        "x": 5,
+        "y": 9
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 0.5,
+          "facing": "se",
+          "pose": "slump"
+        }
+      ]
+    },
+    "bar_counter": {
+      "x": 65,
+      "y": 73,
+      "w": 44,
+      "h": 43,
+      "anchor": {
+        "x": 22,
+        "y": 32
+      },
+      "footprint": {
+        "w": 2,
+        "h": 1
+      },
+      "zOffset": 0,
+      "slots": [
+        {
+          "dx": 0.5,
+          "dy": 1.5,
+          "facing": "ne",
+          "pose": "idle"
+        },
+        {
+          "dx": 1.5,
+          "dy": 1.5,
+          "facing": "ne",
+          "pose": "idle"
+        }
+      ]
+    },
+    "brazier": {
+      "x": 345,
+      "y": 73,
+      "w": 21,
+      "h": 34,
+      "anchor": {
+        "x": 10,
+        "y": 31
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0,
+      "frames": 4,
+      "fps": 8
+    },
+    "crates": {
+      "x": 473,
+      "y": 73,
+      "w": 26,
+      "h": 28,
+      "anchor": {
+        "x": 13,
+        "y": 23
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0
+    },
+    "barrel": {
+      "x": 198,
+      "y": 125,
+      "w": 12,
+      "h": 21,
+      "anchor": {
+        "x": 6,
+        "y": 18
+      },
+      "footprint": {
+        "w": 1,
+        "h": 1
+      },
+      "zOffset": 0
+    }
+  }
+}

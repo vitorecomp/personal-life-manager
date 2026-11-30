@@ -1,0 +1,148 @@
+/* Top-bar idle game (features/companion/game): effects the lane toggles with classes.
+   Everything stays rectilinear (0px radius) and pixel-stepped. */
+
+@keyframes hermes-game-bolt {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translate(var(--hermes-bolt-dx, 0px), var(--hermes-bolt-dy, 0px));
+  }
+}
+
+@keyframes hermes-game-enter {
+  from {
+    transform: translateX(var(--hermes-enter-dx, 0px));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes hermes-game-float {
+  0% {
+    transform: translate(-50%, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -22px);
+    opacity: 0;
+  }
+}
+
+@keyframes hermes-game-hit {
+  0%,
+  60% {
+    filter: brightness(2.6) saturate(0.2);
+  }
+  100% {
+    filter: none;
+  }
+}
+
+@keyframes hermes-game-enraged {
+  0%,
+  49% {
+    filter: grayscale(1) sepia(1) saturate(9) hue-rotate(-48deg) brightness(0.95);
+  }
+  50%,
+  100% {
+    filter: grayscale(1) sepia(1) saturate(5) hue-rotate(-48deg) brightness(1.25);
+  }
+}
+
+@keyframes hermes-game-overdue {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 0 rgba(235, 69, 17, 0));
+  }
+  50% {
+    filter: drop-shadow(0 0 3px rgba(235, 69, 17, 0.95)) drop-shadow(0 0 1px rgba(235, 69, 17, 1));
+  }
+}
+
+@keyframes hermes-game-dying {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hermes-game-level-up {
+  0%,
+  100% {
+    background-color: var(--fui-bg-panel, #13151a);
+    color: var(--fui-accent-orange, #f87c18);
+  }
+  25%,
+  75% {
+    background-color: var(--fui-accent-orange, #f87c18);
+    color: var(--fui-bg-carbon, #08080b);
+  }
+}
+
+.hermes-game-bolt {
+  animation: hermes-game-bolt var(--hermes-bolt-ms, 360ms) linear forwards;
+}
+
+.hermes-game-float {
+  animation: hermes-game-float 1100ms steps(11) forwards;
+}
+
+.hermes-game-hit {
+  animation: hermes-game-hit 180ms steps(2) forwards;
+}
+
+.hermes-game-enraged {
+  animation: hermes-game-enraged 600ms steps(1) infinite;
+}
+
+.hermes-game-overdue {
+  animation: hermes-game-overdue 1400ms steps(4) infinite;
+}
+
+.hermes-game-dying {
+  animation: hermes-game-dying 900ms steps(6) forwards;
+}
+
+.hermes-game-level-up {
+  animation: hermes-game-level-up 500ms steps(1) 3;
+}
+
+.hermes-game-monster:focus-visible {
+  outline: 1px solid var(--fui-accent-cyan, #2ce5f2);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hermes-game-bolt,
+  .hermes-game-float,
+  .hermes-game-hit,
+  .hermes-game-dying,
+  .hermes-game-level-up,
+  .hermes-game-overdue {
+    animation: none;
+  }
+  .hermes-game-enraged {
+    animation: none;
+    filter: grayscale(1) sepia(1) saturate(9) hue-rotate(-48deg);
+  }
+  .hermes-game-overdue {
+    filter: drop-shadow(0 0 2px rgba(235, 69, 17, 0.95));
+  }
+}
+
+.hermes-game-lane-toggle:hover {
+  border-color: var(--fui-accent-orange, #f87c18) !important;
+}
+
+.hermes-game-lane-toggle:focus-visible {
+  outline: 1px solid var(--fui-accent-cyan, #2ce5f2);
+  outline-offset: 1px;
+}

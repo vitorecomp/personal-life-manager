@@ -18,49 +18,6 @@ import {
 
 export type { QuickCaptureParsed };
 
-/** Loose task shape read by the shell's timer bar and the Room Monitor widgets. */
-export interface TaskRecord {
-  id: string;
-  title: string;
-  description_md?: string | null;
-  status: string;
-  priority: string;
-  energy_level?: string | null;
-  project_id?: string | null;
-  goal_id?: string | null;
-  scheduled_date?: string | null;
-  due_date?: string | null;
-  due_at?: string | null;
-  estimated_minutes?: number | null;
-  actual_seconds?: number;
-  tags?: string[];
-  created_at?: string;
-}
-
-export interface TimeSessionRecord {
-  id: string;
-  task_id?: string | null;
-  course_id?: string | null;
-  lesson_id?: string | null;
-  category?: string;
-  timer_mode?: string;
-  mode?: string;
-  work_minutes?: number | null;
-  break_minutes?: number | null;
-  started_at?: string;
-  ended_at?: string | null;
-  duration_seconds?: number;
-  notes?: string | null;
-}
-
-export interface ActiveTimerStatus {
-  running: boolean;
-  active?: boolean;
-  session: TimeSessionRecord | null;
-  elapsed_seconds: number;
-  task_title?: string | null;
-}
-
 export type TaskStatus =
   | 'inbox'
   | 'backlog'
@@ -302,6 +259,8 @@ export interface ActiveTimerResponse {
   running: boolean;
   session: TimeSessionItem | null;
   elapsed_seconds: number;
+  /** Title of the session's task when the backend includes it. */
+  task_title?: string | null;
 }
 
 export interface StartTimerPayload {
@@ -809,10 +768,12 @@ export async function getActiveTimer(): Promise<ActiveTimerResponse> {
       (session && session.id && !session.ended_at && raw.running !== false),
   );
   const elapsed = Number(raw.elapsed_seconds ?? session?.duration_seconds ?? 0);
+  const taskTitle = raw.task_title ?? session?.task_title;
   return {
     running,
     session: session ?? null,
     elapsed_seconds: Number.isFinite(elapsed) && elapsed >= 0 ? Math.round(elapsed) : 0,
+    ...(taskTitle ? { task_title: String(taskTitle) } : {}),
   };
 }
 

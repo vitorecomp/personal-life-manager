@@ -180,6 +180,7 @@ describe('web architecture: one folder per page domain', () => {
       .sort();
     expect(features).toEqual([
       'companion',
+      'config',
       'courses',
       'dashboard',
       'finance',

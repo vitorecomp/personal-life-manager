@@ -2,15 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CompanionStage,
-  type CompanionAnimationHint,
   type CompanionApprovalRequest,
   type CompanionChatMessage,
-  type CompanionNudge,
   type CompanionUndoAction,
 } from '@hermes/ui';
 import { apiGet, apiPost, unwrapList, UUID_RE } from '../../shared/api/http';
 import { streamHermesChat } from '../hermes';
-import { dismissCompanionNudge, listCompanionNudges } from './api';
+import { dismissCompanionNudge } from './api';
+import { COMPANION_NUDGES_QUERY_KEY, useCompanionNudges } from './useCompanionNudges';
 import type { HermesSessionRecord, McpUndoRecord, PendingApprovalRecord } from '../hermes';
 import { useAppStore } from '../../shared/store/appStore';
 
@@ -19,7 +18,11 @@ export interface FrierenCompanionControllerProps {
   dbOnline?: boolean;
   gatewayMode?: 'online' | 'offline_mock';
   onNavigate: (to: string) => void;
-  mode: 'ledge' | 'popover';
+  /**
+   * Only the `Cmd+J` popover lives here; the header ledge is the top-bar game
+   * (`CompanionGameLane`).
+   */
+  mode: 'popover';
 }
 
 interface ScopedCompanionMessage extends CompanionChatMessage {
@@ -32,7 +35,6 @@ export function FrierenCompanionController({
   dbOnline = true,
   gatewayMode = 'online',
   onNavigate,
-  mode,
 }: FrierenCompanionControllerProps) {
   const queryClient = useQueryClient();
   const companionOpen = useAppStore((s) => s.companionOpen);
@@ -42,7 +44,6 @@ export function FrierenCompanionController({
   const activeDashboardId = useAppStore((s) => s.activeDashboardId);
   const selectedEntityId = useAppStore((s) => s.selectedEntityId);
   const selectedEntityLabel = useAppStore((s) => s.selectedEntityLabel);
-  const isAssistantStreaming = useAppStore((s) => s.isAssistantStreaming);
   const setAssistantStreaming = useAppStore((s) => s.setAssistantStreaming);
 
   const [localMessages, setLocalMessages] = useState<ScopedCompanionMessage[]>([]);
@@ -56,7 +57,7 @@ export function FrierenCompanionController({
 
   // Escape key closes the popover cleanly (Cmd+J / Ctrl+J is handled by CompanionStage mode="popover")
   useEffect(() => {
-    if (mode !== 'popover' || !companionOpen) return undefined;
+    if (!companionOpen) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -65,7 +66,7 @@ export function FrierenCompanionController({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mode, companionOpen, setCompanionOpen]);
+  }, [companionOpen, setCompanionOpen]);
 
   // Discover latest session from /api/hermes/sessions so API-initiated Frieren sessions are synced
   useQuery({
@@ -93,7 +94,6 @@ export function FrierenCompanionController({
         return [];
       }
     },
-    enabled: mode === 'popover',
   });
 
   // Load current session history
@@ -109,20 +109,11 @@ export function FrierenCompanionController({
         return null;
       }
     },
-    enabled: mode === 'popover' && Boolean(activeSessionKey),
+    enabled: Boolean(activeSessionKey),
   });
 
   // Proactive nudges
-  const { data: rawNudges = [] } = useQuery({
-    queryKey: ['companion-nudges'],
-    queryFn: async () => {
-      try {
-        return await listCompanionNudges();
-      } catch {
-        return [];
-      }
-    },
-  });
+  const nudges = useCompanionNudges();
 
   // Pending Tier 3 MCP approvals
   const { data: rawApprovals = [] } = useQuery({
@@ -135,7 +126,6 @@ export function FrierenCompanionController({
         return [];
       }
     },
-    enabled: mode === 'popover',
   });
 
   // Tier 2 MCP Undo actions
@@ -149,13 +139,12 @@ export function FrierenCompanionController({
         return [];
       }
     },
-    enabled: mode === 'popover',
   });
 
   const dismissNudgeMutation = useMutation({
     mutationFn: async (nudgeId: string) => dismissCompanionNudge(nudgeId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['companion-nudges'] });
+      queryClient.invalidateQueries({ queryKey: COMPANION_NUDGES_QUERY_KEY });
     },
   });
 
@@ -193,13 +182,6 @@ export function FrierenCompanionController({
       queryClient.invalidateQueries({ queryKey: ['mcp-approvals'] });
     },
   });
-
-  const nudges: CompanionNudge[] = rawNudges.map((n) => ({
-    id: String(n.id),
-    title: String(n.title || 'TACTICAL_NUDGE'),
-    message: String(n.message || ''),
-    module: n.category || 'general',
-  }));
 
   const pendingApprovals: CompanionApprovalRequest[] = rawApprovals
     .filter((a) => String(a.status || 'pending').toLowerCase() === 'pending')
@@ -265,33 +247,6 @@ export function FrierenCompanionController({
     selectedEntityId,
     selectedEntityLabel,
   };
-
-  if (mode === 'ledge') {
-    const ledgeAnimation: CompanionAnimationHint =
-      isAssistantStreaming || isStreaming
-        ? 'cast_blue_flora'
-        : nudges.length > 0
-          ? 'walk_ledge'
-          : pathname.startsWith('/courses') ||
-              pathname.startsWith('/goals') ||
-              pathname.startsWith('/hermes')
-            ? 'read_grimoire'
-            : 'idle_ledge_sit';
-
-    return (
-      <CompanionStage
-        mode="ledge"
-        online={dbOnline}
-        gatewayMode={gatewayMode}
-        animation={ledgeAnimation}
-        scale={2}
-        nudges={nudges}
-        open={companionOpen}
-        onOpenChange={setCompanionOpen}
-        onSelectNudge={() => setCompanionOpen(true)}
-      />
-    );
-  }
 
   const handleSendMessage = async (text: string) => {
     const targetSessionKey = activeSessionKey;

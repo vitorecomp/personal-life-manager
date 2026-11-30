@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FuiBadge, FuiButton, FUI_TOKENS, MicroAnimIcon } from '@hermes/ui';
-import { apiGet, apiPost, unwrapList } from '../../shared/api/http';
-import type { ActiveTimerStatus, TaskRecord } from '../../features/todos';
+import { apiPost } from '../../shared/api/http';
+import { activeTimerQueryOptions, tasksQueryOptions } from '../../features/todos';
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
@@ -42,37 +42,17 @@ export function ActiveTimerBar() {
   const [pomodoroPreset, setPomodoroPreset] = useState<PomodoroPresetKey>('pomodoro_25_5');
 
   const { data: rawTimer } = useQuery({
-    queryKey: ['active-timer'],
-    queryFn: async () => {
-      try {
-        const res = await apiGet<any>('/api/time/timer');
-        return (res?.timer ?? res?.data ?? res) as ActiveTimerStatus | null;
-      } catch {
-        return { running: false, session: null, elapsed_seconds: 0 } as ActiveTimerStatus;
-      }
-    },
+    ...activeTimerQueryOptions,
     refetchInterval: 4000,
     refetchOnWindowFocus: true,
   });
 
-  const { data: tasks = [] } = useQuery({
-    queryKey: ['tasks'],
-    queryFn: async () => {
-      try {
-        const res = await apiGet<any>('/api/tasks');
-        return unwrapList<TaskRecord>(res, ['tasks']);
-      } catch {
-        return [];
-      }
-    },
-  });
+  const { data: tasks = [] } = useQuery(tasksQueryOptions);
 
-  const session = rawTimer?.session ?? (rawTimer as any)?.id ? ((rawTimer?.session ?? rawTimer) as any) : null;
-  const isRunning = Boolean(
-    rawTimer?.running === true ||
-      rawTimer?.active === true ||
-      (session && session.id && !session.ended_at && rawTimer?.running !== false),
-  );
+  // `getActiveTimer` already normalized `running` and `session`; the session keeps any extra
+  // fields the backend sent (`mode`, `task_title`), read loosely below.
+  const session = (rawTimer?.session ?? null) as any;
+  const isRunning = rawTimer?.running === true;
 
   const [tickOffset, setTickOffset] = useState(0);
 
@@ -98,7 +78,7 @@ export function ActiveTimerBar() {
   const matchedTask = activeTaskId ? tasks.find((t) => String(t.id) === activeTaskId) : undefined;
   const activeTaskTitle = isRunning
     ? matchedTask?.title ||
-      String((rawTimer as any)?.task_title ?? session?.task_title ?? '') ||
+      String(rawTimer?.task_title ?? session?.task_title ?? '') ||
       (activeTaskId ? `TASK:${activeTaskId.slice(0, 8)}` : 'FOCUS_SESSION')
     : '';
 

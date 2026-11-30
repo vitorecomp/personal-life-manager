@@ -12,7 +12,7 @@ import { apiGet } from '../../shared/api/http';
 import type { HealthResponse } from './api';
 import { useEventStream } from '../../shared/api/useEventStream';
 import { useAppStore } from '../../shared/store/appStore';
-import { FrierenCompanionController } from '../../features/companion';
+import { CompanionGameLane, FrierenCompanionController } from '../../features/companion';
 import { ActiveTimerBar } from './ActiveTimerBar';
 import { AuthSettingsModal } from './AuthSettingsModal';
 import { BootGate } from './BootGate';
@@ -83,6 +83,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     subItems: FINANCE_SUB_ITEMS,
     children: FINANCE_SUB_ITEMS,
   },
+  { id: 'config', path: '/config', to: '/config', label: 'CONFIG', code: '12' },
 ];
 
 export function AppShell({ pathname, onNavigate, children }: AppShellProps) {
@@ -198,7 +199,7 @@ export function AppShell({ pathname, onNavigate, children }: AppShellProps) {
               borderRadius: '0px',
             }}
           >
-            {!sidebarCollapsed && <span>MODULES [03–11]</span>}
+            {!sidebarCollapsed && <span>MODULES [03–12]</span>}
             <button
               type="button"
               data-testid="sidebar-collapse-toggle"
@@ -453,7 +454,7 @@ export function AppShell({ pathname, onNavigate, children }: AppShellProps) {
                 size={32}
                 status={dbOnline ? 'online' : 'offline'}
                 isThinking={isAssistantStreaming}
-                title="HERMES // OS System Aperture"
+                title="Personal Life Manager system aperture"
               />
               <div>
                 <div
@@ -465,7 +466,7 @@ export function AppShell({ pathname, onNavigate, children }: AppShellProps) {
                     color: FUI_TOKENS.inkStark,
                   }}
                 >
-                  HERMES // OS
+                  PERSONAL LIFE MANAGER
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
                   <MicroAnimIcon variant="WIFI" size={14} active={dbOnline} />
@@ -531,14 +532,8 @@ export function AppShell({ pathname, onNavigate, children }: AppShellProps) {
             </div>
           </div>
 
-          {/* Omnipresent 3px #F87C18 Frieren Ledge */}
-          <FrierenCompanionController
-            mode="ledge"
-            pathname={pathname}
-            dbOnline={dbOnline}
-            gatewayMode={gatewayMode}
-            onNavigate={onNavigate}
-          />
+          {/* Omnipresent top-bar quest lane (Frieren's idle game) on the 3px #F87C18 shelf */}
+          <CompanionGameLane onNavigate={onNavigate} />
         </header>
 
         {/* Main Route Outlet */}

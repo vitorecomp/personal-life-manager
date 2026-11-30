@@ -32,7 +32,7 @@ import type {
   VaultNoteRecord,
 } from '../api';
 import type { PendingApprovalRecord } from '../../hermes';
-import type { TaskRecord } from '../../todos';
+import { tasksQueryOptions } from '../../todos';
 import { useAppStore } from '../../../shared/store/appStore';
 import { WidgetRenderer, type LiveMonitorTelemetry } from './WidgetRenderer';
 
@@ -829,19 +829,7 @@ export function RoomMonitorView({
     },
   });
 
-  const { data: tasks = [] } = useQuery({
-    queryKey: ['tasks'],
-    queryFn: async () => {
-      try {
-        const res = await apiGet<any>('/api/tasks');
-        return unwrapList<TaskRecord>(res, ['tasks']).filter((t): t is TaskRecord =>
-          Boolean(t && typeof t === 'object'),
-        );
-      } catch {
-        return [];
-      }
-    },
-  });
+  const { data: tasks = [] } = useQuery(tasksQueryOptions);
 
   const { data: routineAnalytics } = useQuery({
     queryKey: ['routines-analytics'],

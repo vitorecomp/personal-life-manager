@@ -43,6 +43,9 @@ export interface AppStoreState {
   selectedEntityId: string | null;
   selectedEntityLabel: string | null;
   setSelectedEntity: (id: string | null, label?: string | null) => void;
+  /** One-shot request for the Todos page to open this task's inspector (cleared once handled). */
+  pendingInspectTaskId: string | null;
+  requestTaskInspect: (id: string | null) => void;
   isAssistantStreaming: boolean;
   setAssistantStreaming: (streaming: boolean) => void;
   bootDismissed: boolean;
@@ -75,6 +78,8 @@ export const useAppStore = create<AppStoreState>((set) => ({
   selectedEntityLabel: null,
   setSelectedEntity: (id: string | null, label: string | null = null) =>
     set({ selectedEntityId: id, selectedEntityLabel: label }),
+  pendingInspectTaskId: null,
+  requestTaskInspect: (id: string | null) => set({ pendingInspectTaskId: id }),
   isAssistantStreaming: false,
   setAssistantStreaming: (streaming: boolean) => set({ isAssistantStreaming: streaming }),
   bootDismissed: readInitialBootDismissed(),

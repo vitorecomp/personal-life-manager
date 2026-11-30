@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FinanceView, StockCycleView } from '../features/finance';
 import { AppShell } from './shell/AppShell';
+import { ConfigPage } from '../features/config';
 import { CoursesPage } from '../features/courses';
 import { DashboardPage } from '../features/dashboard';
 import { GoalsPage } from '../features/goals';
@@ -93,6 +94,9 @@ export function AppRouter({ initialPath }: AppRouterProps) {
     }
     if (pathname.startsWith('/courses')) {
       return <CoursesPage />;
+    }
+    if (pathname === '/config' || pathname.startsWith('/config/')) {
+      return <ConfigPage />;
     }
     if (
       pathname === '/finance/stock-cycle' ||

@@ -1,5 +1,6 @@
 @import "@hermes/ui/styles.css";
 @import "./features/hermes/hermes.css";
+@import "./features/companion/companion.css";
 @source "../../../packages/ui/src";
 
 /* /dashboard and /monitor lock the document scroll (overflow: hidden); keep the scrollbar gutter

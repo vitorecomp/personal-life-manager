@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createProject,
@@ -6,11 +6,9 @@ import {
   createTimeSession,
   deleteTask,
   deleteTimeSession,
-  getActiveTimer,
   getTaskFlow,
   getTodayCapacity,
   listProjects,
-  listTasks,
   listTimeSessions,
   startTimer,
   stopTimer,
@@ -34,6 +32,7 @@ import {
   type GtdPerspective,
   type TodoLayoutMode,
 } from '../todosModel';
+import { activeTimerQueryOptions, tasksQueryOptions } from '../queries';
 import { useAppStore } from '../../../shared/store/appStore';
 
 /**
@@ -43,6 +42,8 @@ import { useAppStore } from '../../../shared/store/appStore';
 export function useTodosData() {
   const queryClient = useQueryClient();
   const setSelectedEntity = useAppStore((s) => s.setSelectedEntity);
+  const pendingInspectTaskId = useAppStore((s) => s.pendingInspectTaskId);
+  const requestTaskInspect = useAppStore((s) => s.requestTaskInspect);
 
   const [perspective, setPerspective] = useState<GtdPerspective>('all');
   const [layoutMode, setLayoutMode] = useState<TodoLayoutMode>('signal');
@@ -63,10 +64,7 @@ export function useTodosData() {
   const [inspectorError, setInspectorError] = useState<string | null>(null);
 
   // 1. Queries
-  const { data: fetchedTasks, isError: tasksError } = useQuery({
-    queryKey: ['tasks'],
-    queryFn: () => listTasks(),
-  });
+  const { data: fetchedTasks, isError: tasksError } = useQuery(tasksQueryOptions);
 
   const { data: fetchedProjects } = useQuery({
     queryKey: ['projects'],
@@ -104,16 +102,7 @@ export function useTodosData() {
     },
   });
 
-  const { data: activeTimer } = useQuery({
-    queryKey: ['active-timer'],
-    queryFn: async () => {
-      try {
-        return await getActiveTimer();
-      } catch {
-        return { running: false, session: null, elapsed_seconds: 0 };
-      }
-    },
-  });
+  const { data: activeTimer } = useQuery(activeTimerQueryOptions);
 
   const { data: inspectedTaskSessions = [] } = useQuery({
     queryKey: ['time-sessions', inspectedTask?.id],
@@ -391,6 +380,20 @@ export function useTodosData() {
     setInspectorError(null);
     setInspectedTask(task);
   };
+
+  // Another surface (the top-bar game's [OPEN]) asked to open a task's inspector: do it once the
+  // fetched list has that task, then clear the request.
+  useEffect(() => {
+    if (!pendingInspectTaskId || fetchedTasks === undefined) return;
+    const task = fetchedTasks.find((t) => t.id === pendingInspectTaskId);
+    requestTaskInspect(null);
+    if (task) {
+      setSelectedTaskId(task.id);
+      setSelectedEntity(task.id, task.title);
+      setInspectorError(null);
+      setInspectedTask(task);
+    }
+  }, [pendingInspectTaskId, fetchedTasks, requestTaskInspect, setSelectedEntity]);
 
   const handleCreateSubtask = (parentTask: TodoTask, subTitle: string) => {
     const clean = subTitle.trim();

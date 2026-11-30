@@ -11,7 +11,7 @@ import { FINANCE_SUB_ITEMS, NAV_ITEMS } from './shell/AppShell';
 import { RoomMonitorView, WidgetRenderer } from '../features/dashboard';
 import { useAppStore } from '../shared/store/appStore';
 
-describe('HERMES // OS Web SPA — Sub-Milestone M4A (F23, F24, F27)', () => {
+describe('Personal Life Manager Web SPA — Sub-Milestone M4A (F23, F24, F27)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -79,7 +79,7 @@ describe('HERMES // OS Web SPA — Sub-Milestone M4A (F23, F24, F27)', () => {
       name: 'Primary Module Navigation',
     });
     expect(sidebarNav.style.flexDirection).toBe('column');
-    expect(screen.getByText('HERMES // OS')).toBeTruthy();
+    expect(screen.getByText('PERSONAL LIFE MANAGER')).toBeTruthy();
     expect(document.querySelector('[data-fui="system-aperture-logo"]')).toBeTruthy();
     expect(document.querySelector('[data-fui="micro-anim-icon"]')).toBeTruthy();
 
@@ -736,7 +736,7 @@ describe('HERMES // OS Web SPA — Sub-Milestone M4A (F23, F24, F27)', () => {
               source_config: { builtin_key: 'goals_blueprint' },
             }}
             liveTelemetry={{
-              goals: [{ id: 'g1', title: 'Ship HERMES // OS', status: 'in_progress', progress_pct: 82 }],
+              goals: [{ id: 'g1', title: 'Ship Personal Life Manager', status: 'in_progress', progress_pct: 82 }],
             }}
           />
           <WidgetRenderer

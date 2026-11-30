@@ -1,0 +1,56 @@
+/* Monster generator: square FUI sliders (the native thumb is round). */
+.hermes-gen-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hermes-gen-range::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--fui-border-hairline, #262830);
+  border-radius: 0;
+}
+
+.hermes-gen-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 18px;
+  margin-top: -7px;
+  background: var(--fui-accent-orange, #f87c18);
+  border: 1px solid var(--fui-bg-carbon, #08080b);
+  border-radius: 0;
+}
+
+.hermes-gen-range::-moz-range-track {
+  height: 4px;
+  background: var(--fui-border-hairline, #262830);
+  border-radius: 0;
+}
+
+.hermes-gen-range::-moz-range-progress {
+  height: 4px;
+  background: var(--fui-accent-orange, #f87c18);
+  border-radius: 0;
+}
+
+.hermes-gen-range::-moz-range-thumb {
+  width: 10px;
+  height: 18px;
+  background: var(--fui-accent-orange, #f87c18);
+  border: 1px solid var(--fui-bg-carbon, #08080b);
+  border-radius: 0;
+}
+
+.hermes-gen-range:focus-visible {
+  outline: 1px solid var(--fui-accent-cyan, #2ce5f2);
+  outline-offset: 2px;
+}
+
+.hermes-gen-range:disabled {
+  cursor: default;
+  opacity: 0.5;
+}

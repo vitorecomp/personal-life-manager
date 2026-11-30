@@ -42,11 +42,11 @@ import type {
   VaultNoteRecord,
 } from '../api';
 import type { PendingApprovalRecord } from '../../hermes';
-import type { TaskRecord } from '../../todos';
+import type { TodoTask } from '../../todos';
 
 export interface LiveMonitorTelemetry {
   timeStats?: TimeStatsRecord | null;
-  tasks?: TaskRecord[];
+  tasks?: TodoTask[];
   routineAnalytics?: RoutineAnalyticsRecord | null;
   routines?: any[];
   allocation?: AllocationRecord | null;
@@ -399,7 +399,7 @@ export function WidgetRenderer({
       builtinKey.includes('todo') ||
       builtinKey.includes('execution')
     ) {
-      const liveTasks = (liveTelemetry?.tasks ?? []).filter((t): t is TaskRecord =>
+      const liveTasks = (liveTelemetry?.tasks ?? []).filter((t): t is TodoTask =>
         Boolean(t && typeof t === 'object'),
       );
       const hasLiveTasks = liveTasks.length > 0;

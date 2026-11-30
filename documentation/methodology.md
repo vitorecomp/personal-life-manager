@@ -1,6 +1,6 @@
-# Second Brain Methodology (`HERMES // OS`)
+# Second Brain Methodology (Personal Life Manager)
 
-The Second Brain in **`HERMES // OS`** is structured around the **CODE** framework (**Capture, Organize, Distill, Express**) adapted for crawler-fed workflows, Tactical FUI telemetry, and tiered AI autonomy.
+The Second Brain in **Personal Life Manager** is structured around the **CODE** framework (**Capture, Organize, Distill, Express**) adapted for crawler-fed workflows, Tactical FUI telemetry, and tiered AI autonomy.
 
 ---
 

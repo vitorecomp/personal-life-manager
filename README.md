@@ -1,6 +1,8 @@
-# 🧠 `HERMES // OS` — Personal Life Manager (Second Brain)
+# 🧠 Personal Life Manager (Second Brain)
 
-A personal daily-driver **Second Brain & Life Operations** system combining a multi-crate **Rust** backend (`Axum` + `SQLx` + `pgvector` + `/mcp`), a 100% client-rendered **React 19 Tactical FUI Web SPA**, an offline-first **Capacitor SQLite Mobile Companion**, Nous Research **`hermes gateway`** intelligence, and **Python crawlers** you run by hand.
+**Personal Life Manager** is a personal daily-driver **Second Brain & Life Operations** system combining a multi-crate **Rust** backend (`Axum` + `SQLx` + `pgvector` + `/mcp`), a 100% client-rendered **React 19 Tactical FUI Web SPA**, an offline-first **Capacitor SQLite Mobile Companion**, Nous Research **`hermes gateway`** intelligence, and **Python crawlers** you run by hand.
+
+*Hermes* on its own is the AI agent ([Hermes Agent](https://github.com/NousResearch/hermes-agent), the `/hermes` chat). Internal identifiers keep the `hermes` prefix from the system's former name: the `hermes-*` crates and containers, the `@hermes/*` packages, `HERMES_*` settings and the `hermes-os` compose project (its volumes hold the database, so it is never renamed).
 
 ---
 
@@ -19,7 +21,7 @@ flowchart TD
     subgraph Backend["2. Rust services (life-manager/backend/, one server binary, 127.0.0.1:8101-8110)"]
         PLAT["hermes-platform\nauth, SSE event stream, health,\nOpenAPI, static SPA"]
         DOM["hermes-sync, -todos, -routines, -goals,\n-courses, -finance, -dashboards, -servers\n(one per Life Ops domain)"]
-        INT["hermes-intelligence\nHermes chat, /mcp, knights,\nvault watcher, companion"]
+        INT["hermes-intelligence\nHermes chat, /mcp, knights,\nvault watcher, companion,\ngame assets + AI generator"]
     end
 
     subgraph AI["3. AI Gateway"]
@@ -69,7 +71,7 @@ The same binary also runs every domain in one process (`server` without argument
 | :--- | :--- | :--- |
 | **`life-manager/backend/`** | Multi-crate Rust 2024 workspace (`domain`, `kit`, `life-ops`, `intelligence`, `server`) serving `/api/*`, `/mcp`, and `life-manager/apps/web/dist`. One `server` binary, run as 10 per-domain services behind the edge or as one monolith. | [Contributor Guide](./AGENTS.md) |
 | **`life-manager/packages/`** | `@hermes/ui` (`REF-02` `0px` Tactical FUI components, HUD loaders, charts, pixel-art sprites) & `@hermes/api-client` (OpenAPI 3.1 SDK). | [Architecture Spec](./life-manager/systems-requirements/01-architecture-and-tech-stack.md) |
-| **`life-manager/apps/web/`** | 100% client-rendered Vite + React 19 Web SPA across Modules `03`–`11` (`/dashboard`, `/monitor`, `/hermes`, `/agents`, `/todos`, `/routines`, `/goals`, `/courses`, `/finance`, `/finance/retirement`, `/finance/stock-cycle`). | [System Specs](./life-manager/systems-requirements/README.md) |
+| **`life-manager/apps/web/`** | 100% client-rendered Vite + React 19 Web SPA across Modules `03`–`11` (`/dashboard`, `/monitor`, `/hermes`, `/agents`, `/todos`, `/routines`, `/goals`, `/courses`, `/finance`, `/finance/retirement`, `/finance/stock-cycle`), `/config`, and the top-bar idle game. | [System Specs](./life-manager/systems-requirements/README.md) |
 | **`life-manager/apps/mobile/`** | Capacitor + Vite React CSR offline-first mobile companion scoped strictly to `ROUTINES`, `TODOS`, `COMPANION`, and `UPLINK_CONFIG`. | [Companion Spec](./life-manager/systems-requirements/02-companion-app.md) |
 | **`crawlers/`** | Python ingestion tools (`youtube-lists`, `youtube-ai`, `youtube-clean`), run by hand, and a template for future crawlers. | [Explore Crawlers](./crawlers/README.md) |
 | **`life-manager/infra-deploy/`** | The server images, built by podman: multi-stage release `Dockerfile` and dev `Dockerfile.dev` (Rust + watchexec), the edge `Caddyfile` (generated from the backend's topology), plus `initdb/`. The stack itself is the root `podman-compose.yml` (plus `podman-compose.mono.yml` for the monolith rollback and `podman-compose.dev.yml` for dev mode). | [View Deploy Specs](./life-manager/infra-deploy/README.md) |
@@ -226,6 +228,19 @@ localhost only; to reach it from another machine, use an SSH tunnel
 (`ssh -N -L 3010:localhost:3010 <host>`, or `ssh -N -L 3010:localhost:13010 <host>` with the prefix).
 For the full Obsidian app, install it on each computer and open the vault (or a clone of its
 repository) directly.
+
+---
+
+## 🎮 Top-bar game & Config
+
+The web header carries a small pixel-art idle game (`life-manager/apps/web/src/features/companion/game/`) in a lane above its orange shelf:
+- **Battle**: every open task due or scheduled today, or overdue, becomes a monster. The task the focus timer is running on is the party's target (focus seconds are the damage), and completing a task kills its monster.
+- **Town**: when no monster is left, Frieren wanders a street whose buildings unlock with a level derived from completed tasks and focus time (nothing extra is stored).
+- The lane is 80 px tall; its expand toggle makes it about 150 px (the choice is kept in `localStorage`) and lets Frieren climb onto rooftops.
+
+`/config` (`life-manager/apps/web/src/features/config/`) has two tabs: **GAME** manages the monster sprite sheets, **UPLINK** holds the login, access-token and phone-pairing settings. A sheet is a PNG of 32×32 frames in three rows (idle, hurt, death), stored in Postgres (`game_assets`, migration `0006_game_assets.sql`, owned by the intelligence service) and served under `/api/game/assets`. Four built-in placeholder monsters are seeded at startup; they can be disabled or given new art, not deleted.
+
+**`[✦ GENERATE WITH AI]`** makes a monster with Google's Gemini image model ("Nano Banana") in four steps you approve one by one: a reference image from your description (or your own upload), pixelation to 32×32 in the browser with the vendored [codixel](./life-manager/apps/web/src/features/config/codixel/) core (MIT), four poses of the same creature, then save. The server calls the model (`POST /api/game/generate`), so the key never reaches the browser. Set `NANOBANANA_API` in `.env` (optional: `NANOBANANA_MODEL`, `NANOBANANA_ENDPOINT`, `NANOBANANA_DAILY_LIMIT`; see `.env.example`) and recreate `hermes-intelligence` (or `hermes-server`). Without a key the generator answers 503 and the rest of the page keeps working.
 
 ---
 

@@ -1,4 +1,4 @@
-# System Architecture (`HERMES // OS`)
+# System Architecture (Personal Life Manager)
 
 ## 1. High-Level Topology
 
@@ -15,7 +15,7 @@ flowchart TD
         Platform["hermes-platform\n(auth, /api/events/stream, health,\nOpenAPI, static SPA, migrations)"]
         Sync["hermes-sync\n(/api/sync/*)"]
         Domains["hermes-todos, -routines, -goals,\n-courses, -finance, -dashboards, -servers\n(crates/life-ops)"]
-        Intel["hermes-intelligence\n(crates/intelligence: Hermes chat, rmcp /mcp,\nKnights scheduler, Vault watcher, Companion)"]
+        Intel["hermes-intelligence\n(crates/intelligence: Hermes chat, rmcp /mcp,\nKnights scheduler, Vault watcher, Companion,\ngame assets + AI monster generator)"]
     end
 
     subgraph AILayer["External AI Runtime"]
@@ -69,7 +69,7 @@ run, with an in-process event bus and no database roles.
 ## 2. Component Interactions
 
 1. **Single-Origin Web & API Delivery**:
-   - In production (`podman-compose.yml`), `hermes-edge` (Caddy, pinned by digest) is the one port on the LAN (`:8080`). It sends each path prefix to the service that owns it: `/api/sync` to sync, `/api/projects`, `/api/tasks`, `/api/time`, `/api/timer`, `/api/time-sessions` to todos, `/api/routines`, `/api/checkins`, `/api/weekly-review`, ... to routines, `/api/goals`, `/api/yearly-cycles`, `/api/key-results` to goals, `/api/courses`, `/api/youtube`, ... to courses, `/api/finance` to finance, `/api/dashboards`, `/api/widgets`, `/api/life-score` to dashboards, `/api/servers` to servers, `/api/hermes`, `/api/mcp`, `/api/agents`, `/api/vault`, `/api/companion` and `/mcp` to intelligence, and everything else (`/api/auth`, `/api/events/stream`, `/api/health`, `/api/openapi.json`, unknown `/api/*` as a JSON 404, the static `life-manager/apps/web/dist` bundle) to the platform. The prefixes are defined once in `life-manager/backend/crates/server/src/topology.rs`; `server caddy-routes` generates `life-manager/infra-deploy/Caddyfile` from them and a test keeps the committed file in sync. The edge streams SSE unbuffered (platform and intelligence) and answers `/internal/*` and `/healthz` with 404 itself.
+   - In production (`podman-compose.yml`), `hermes-edge` (Caddy, pinned by digest) is the one port on the LAN (`:8080`). It sends each path prefix to the service that owns it: `/api/sync` to sync, `/api/projects`, `/api/tasks`, `/api/time`, `/api/timer`, `/api/time-sessions` to todos, `/api/routines`, `/api/checkins`, `/api/weekly-review`, ... to routines, `/api/goals`, `/api/yearly-cycles`, `/api/key-results` to goals, `/api/courses`, `/api/youtube`, ... to courses, `/api/finance` to finance, `/api/dashboards`, `/api/widgets`, `/api/life-score` to dashboards, `/api/servers` to servers, `/api/hermes`, `/api/mcp`, `/api/agents`, `/api/vault`, `/api/companion`, `/api/game` and `/mcp` to intelligence, and everything else (`/api/auth`, `/api/events/stream`, `/api/health`, `/api/openapi.json`, unknown `/api/*` as a JSON 404, the static `life-manager/apps/web/dist` bundle) to the platform. The prefixes are defined once in `life-manager/backend/crates/server/src/topology.rs`; `server caddy-routes` generates `life-manager/infra-deploy/Caddyfile` from them and a test keeps the committed file in sync. The edge streams SSE unbuffered (platform and intelligence) and answers `/internal/*` and `/healthz` with 404 itself.
    - The services listen on `127.0.0.1:8101`–`8110` (`HERMES_SERVICE_PORT`, shifted by `PORT_PREFIX`); each has `GET /healthz` for its container health check, and `GET /api/health/services` on the platform reports all ten. During active development, Vite HMR runs on `:5173` and proxies `/api` and `/mcp` to `:8080` (`HERMES_API_PROXY_TARGET`); `./scripts/dev.sh` runs both in containers, with the monolith rebuilt on every save.
    - Every route passes a request guard first, inside each service: a Host-header allowlist (DNS rebinding), a cross-site request check and a CORS allowlist limited to the mobile companion's origins. Authentication also runs in each service, before routing. No login is needed on the home LAN unless `REQUIRE_WEB_LOGIN=true`.
 
@@ -86,6 +86,7 @@ run, with an in-process event bus and no database roles.
 4. **AI Orchestration & 3-Tier `/mcp` Autonomy**:
    - `hermes-intelligence` bridges Hermes Chat (`04`), Agent Studio Knights (`05`), and Frieren Companion (`06`) to Nous Research's `hermes gateway` (`HERMES_GATEWAY_URL`, forwarding `X-Hermes-Session-Key`), falling back cleanly to deterministic `offline_mock` responses when `:8642` is offline or a request outlasts `HERMES_GATEWAY_TIMEOUT_SECS` (default 300).
    - All 7 Life Ops domains (`dashboards`, `todos`, `routines`, `goals`, `courses`, `finance`, `servers`) are exposed via `/mcp` under three safety tiers: `READ`, `IMMEDIATE_UNDO`, and `REQUIRE_APPROVAL`. A caller's `tools_policy` can only tighten a tier; finance writes and `command`/`sql` widgets always need approval. The intelligence service keeps the catalog, applies the gate, records approvals and undo snapshots, and runs each tool in the service that owns its domain (`POST /internal/mcp/tools`); undoing a change goes to that owner too (`POST /internal/undo`).
+   - The intelligence service also owns the web header's top-bar idle game data: the monster sprite sheets (`game_assets`, migration `0006_game_assets.sql`, `/api/game/assets`; four built-in placeholders seeded at startup) and the AI monster generator (`POST /api/game/generate`). The generator calls Google's Gemini image model with `NANOBANANA_API` (Gemini API first, Vertex AI express mode as the fallback, at most `NANOBANANA_DAILY_LIMIT` generations per process per day), so the key stays on the server; the browser pixelates the images to 32×32 frames (the vendored codixel core) and saves the sheet through `/api/game/assets`.
 
 5. **Read-Only Crawler Ingestion & Vault Export**:
    - Python `crawlers/`, run by hand, populate `data/database/youtube-lists.sqlite` and `data/knowledge-data/youtube/`. Course Tracker (`10`, the courses service, which mounts them read-only) imports playlists strictly via `SQLITE_OPEN_READ_ONLY`, while Routine Check-ins & Weekly Reviews (`08`, the routines service) export atomic Markdown notes into `data/second-brain/{Daily,Reviews}/`. Only routines and intelligence mount the vault.

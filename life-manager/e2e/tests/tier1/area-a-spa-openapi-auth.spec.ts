@@ -182,7 +182,7 @@ test.describe('Area A Tier 1 — Static SPA Serving, OpenAPI 3.1 & Operator Auth
   );
 
   test(
-    '[T1][F06] OpenAPI 3.1 paths object documents endpoints across all HERMES // OS REST domains',
+    '[T1][F06] OpenAPI 3.1 paths object documents endpoints across all Personal Life Manager REST domains',
     { tag: ['@tier1', '@F06'] },
     async () => {
       await ensureStackReady();

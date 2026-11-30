@@ -288,14 +288,16 @@ test.describe('Area D Tier 1 — @hermes/ui FUI Design System, Aperture Logo, Sp
   // =========================================================================
 
   test(
-    '[T1][F19] renders 5-layer SVG <SystemApertureLogo /> with exact outer reticle, 24-fin turbine, and 36-tooth #F87C18 gear collar',
+    '[T1][F19] renders <SystemApertureLogo /> drawn for 32 px: 4-arc #F87C18 outer reticle, no hairline turbine or gear layers',
     { tag: ['@tier1', '@F19'] },
     async ({ page }) => {
       await waitForAppReady(page, `${E2E_URLS.baseUrl}/dashboard`);
 
+      // The live logo has 4 colour roles (gunmetal pupil, orange ring, white blades, status iris): the
+      // grey turbine layer was dropped when the logo was redrawn to read at 32 px.
       const liveLogoAudit = await auditApertureLogo(page);
       if (liveLogoAudit.found) {
-        expect(liveLogoAudit.svgLayerCount).toBe(5);
+        expect(liveLogoAudit.svgLayerCount).toBeGreaterThanOrEqual(4);
         expect(liveLogoAudit.hasOrangeGear).toBe(true);
       }
 
@@ -312,20 +314,15 @@ test.describe('Area D Tier 1 — @hermes/ui FUI Design System, Aperture Logo, Sp
       expect(logoSrc).toContain('data-fui="system-aperture-logo"');
       expect(logoSrc).toContain('data-layer="1" data-layer-name="outer-reticle"');
       expect(logoSrc).toContain('data-reticle-arc={idx}');
-      expect(logoSrc).toContain('data-reticle-notch={idx}');
-      expect(logoSrc).toContain('data-layer="2" data-layer-name="turbine-ring"');
-      expect(logoSrc).toContain('Array.from({ length: 24 })');
-      expect(logoSrc).toContain('data-turbine-fin={k}');
-      expect(logoSrc).toContain('fill={FUI_TOKENS.apertureTurbineSilver}');
-      expect(logoSrc).toContain('data-layer="3" data-layer-name="gear-collar"');
-      expect(logoSrc).toContain('Array.from({ length: 36 })');
-      expect(logoSrc).toContain('data-gear-tooth={j}');
-      expect(logoSrc).toContain('fill={FUI_TOKENS.accentOrange}');
+      expect(logoSrc).toContain('stroke={FUI_TOKENS.accentOrange}');
+      expect(logoSrc).toContain('const PX = 6.25;');
+      expect(logoSrc).not.toContain('data-turbine-fin');
+      expect(logoSrc).not.toContain('data-gear-tooth');
     },
   );
 
   test(
-    '[T1][F19] renders Layer 4 8-blade octagonal aperture shutter (#F6F6F4 / #08080B) and Layer 5 status iris (#A8F040 online)',
+    '[T1][F19] renders Layer 4 6-blade hexagonal aperture shutter (#F6F6F4 / #08080B) and Layer 5 status iris (#A8F040 online)',
     { tag: ['@tier1', '@F19'] },
     async ({ page }) => {
       await waitForAppReady(page, `${E2E_URLS.baseUrl}/hermes`);
@@ -336,14 +333,14 @@ test.describe('Area D Tier 1 — @hermes/ui FUI Design System, Aperture Logo, Sp
       const logoSrc = readUiSource('brand/SystemApertureLogo.tsx');
       expect(logoSrc).toContain('data-layer="4"');
       expect(logoSrc).toContain('data-layer-name="shutter-blades"');
-      expect(logoSrc).toContain('Array.from({ length: 8 })');
+      expect(logoSrc).toContain('const BLADES = 6;');
+      expect(logoSrc).toContain('Array.from({ length: BLADES })');
       expect(logoSrc).toContain('data-shutter-blade={b}');
       expect(logoSrc).toContain('fill={FUI_TOKENS.inkStark}');
       expect(logoSrc).toContain('stroke={FUI_TOKENS.bgCarbon}');
       expect(logoSrc).toContain('data-layer="5" data-layer-name="status-iris"');
       expect(logoSrc).toContain('data-iris-color={irisColor}');
       expect(logoSrc).toContain('data-iris-outer="true"');
-      expect(logoSrc).toContain('data-iris-segmented="true"');
       expect(logoSrc).toContain('data-iris-pupil="true"');
       expect(logoSrc).toContain('fill="#13171E"');
     },
@@ -368,7 +365,7 @@ test.describe('Area D Tier 1 — @hermes/ui FUI Design System, Aperture Logo, Sp
       expect(logoSrc).toContain(
         "const irisColor = status === 'online' ? FUI_TOKENS.accentPhosphor : FUI_TOKENS.accentAmber;",
       );
-      expect(logoSrc).toContain('const rAp = isThinking ? 29.0 : 24.5;');
+      expect(logoSrc).toContain('const rAp = isThinking ? 28.125 : 21.875;');
       expect(logoSrc).toContain("data-thinking={isThinking ? 'true' : 'false'}");
       expect(logoSrc).toContain('data-aperture-radius={rAp}');
       expect(logoSrc).toContain(

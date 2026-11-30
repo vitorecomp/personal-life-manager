@@ -282,7 +282,7 @@ export function App() {
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = 'HERMES Companion // MOBILE';
+      document.title = 'Personal Life Manager // MOBILE';
     }
   }, []);
 
@@ -789,7 +789,7 @@ export function App() {
               borderRadius: '0px',
             }}
           >
-            HERMES COMPANION // {activeSurface}
+            PERSONAL LIFE MANAGER // {activeSurface}
           </span>
         </div>
 

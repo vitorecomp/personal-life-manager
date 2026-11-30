@@ -17,7 +17,7 @@ import {
   streamCompanionChat,
 } from './services/uplinkSync';
 
-describe('HERMES Companion Mobile App — F33, F34, F35 Verification Suite', () => {
+describe('Personal Life Manager Mobile App — F33, F34, F35 Verification Suite', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -40,7 +40,7 @@ describe('HERMES Companion Mobile App — F33, F34, F35 Verification Suite', () 
     render(<App />);
     const shell = screen.getByTestId('hermes-mobile-shell');
     expect(shell).toBeTruthy();
-    expect(document.title).toMatch(/HERMES Companion/i);
+    expect(document.title).toMatch(/Personal Life Manager/i);
 
     // Header renders REF-10 SystemApertureLogo
     const logo = shell.querySelector('svg[data-fui="system-aperture-logo"]');
@@ -66,7 +66,7 @@ describe('HERMES Companion Mobile App — F33, F34, F35 Verification Suite', () 
     for (const surface of ALLOWED_MOBILE_SURFACES) {
       const btn = screen.getByTestId(`mobile-tab-${surface.toLowerCase()}`);
       fireEvent.click(btn);
-      expect(shell.textContent).toContain(`HERMES COMPANION // ${surface}`);
+      expect(shell.textContent).toContain(`PERSONAL LIFE MANAGER // ${surface}`);
     }
   });
 

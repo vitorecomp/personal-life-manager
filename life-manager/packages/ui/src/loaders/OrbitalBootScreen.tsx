@@ -74,7 +74,7 @@ export function OrbitalBootScreen({
         height="420"
         viewBox="0 0 560 420"
         role="img"
-        aria-label={`HERMES Boot Sequence ${stageLabel}`}
+        aria-label={`Personal Life Manager boot sequence ${stageLabel}`}
         style={{ maxWidth: '100%', height: 'auto', borderRadius: '0px' }}
       >
         {/* Oblique 3D-Tilted Astrolabe Plane */}

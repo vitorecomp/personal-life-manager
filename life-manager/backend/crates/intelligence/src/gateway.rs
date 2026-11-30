@@ -374,7 +374,7 @@ impl IntelligenceService {
             || matches!(slash_command.as_deref(), Some("/deep-plan"));
 
         let mut system_prompt = String::from(
-            "You are HERMES // OS ( & Frieren Sage Companion), a tactical Second Brain & Life Operations intelligence.",
+            "You are Hermes, the AI of the user's Personal Life Manager (with Frieren, the sage companion), a tactical Second Brain & Life Operations intelligence.",
         );
         if thinking_orb_active {
             system_prompt.push_str(

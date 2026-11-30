@@ -62,7 +62,7 @@ export function KnightForgeModal({
   const [archetype, setArchetype] = useState<KnightArchetype>('paladin');
   const [crestColor, setCrestColor] = useState<string>('#F87C18');
   const [systemPrompt, setSystemPrompt] = useState<string>(
-    'Stand watch over HERMES // OS telemetry on {{today}}, align execution with {{active_goals}}, and safeguard {{portfolio_summary}}.',
+    'Stand watch over Personal Life Manager telemetry on {{today}}, align execution with {{active_goals}}, and safeguard {{portfolio_summary}}.',
   );
   const [model, setModel] = useState<string>('claude-sonnet-4-20250514');
   const [thinkingEffort, setThinkingEffort] = useState<'low' | 'medium' | 'high'>('high');
@@ -116,7 +116,7 @@ export function KnightForgeModal({
       setArchetype('artificer');
       setCrestColor('#F87C18');
       setSystemPrompt(
-        'Stand watch over HERMES // OS telemetry on {{today}}, align execution with {{active_goals}}, and safeguard {{portfolio_summary}}.',
+        'Stand watch over Personal Life Manager telemetry on {{today}}, align execution with {{active_goals}}, and safeguard {{portfolio_summary}}.',
       );
       setModel('claude-sonnet-4-20250514');
       setThinkingEffort('high');

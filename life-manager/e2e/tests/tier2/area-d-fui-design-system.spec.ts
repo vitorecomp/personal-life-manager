@@ -238,7 +238,7 @@ test.describe('Area D Tier 2 — @hermes/ui FUI Design System, Logo, Sprites & C
   );
 
   test(
-    '[T2][F19] <SystemApertureLogo isThinking={true} /> dilates Layer 4 shutter blade aperture radius between 24.5 and 29.0',
+    '[T2][F19] <SystemApertureLogo isThinking={true} /> dilates Layer 4 shutter blade aperture radius from 21.875 to 28.125',
     { tag: ['@tier2', '@F19'] },
     async ({ page }) => {
       await waitForAppReady(page, `${E2E_URLS.baseUrl}/hermes`);
@@ -246,12 +246,11 @@ test.describe('Area D Tier 2 — @hermes/ui FUI Design System, Logo, Sprites & C
       expect(radiusAudit.violations).toEqual([]);
 
       const logoSrc = readUiSource('brand/SystemApertureLogo.tsx');
-      expect(logoSrc).toContain('const rOut = 50.2;');
-      expect(logoSrc).toContain('const rAp = isThinking ? 29.0 : 24.5;');
-      expect(logoSrc).toContain('const gammaDeg = Math.acos(rAp / rOut) / DEG;');
-      expect(logoSrc).toContain('const rOct = rAp / Math.cos(22.5 * DEG);');
+      expect(logoSrc).toContain('const rOut = 12 * PX + SEAM_W / 2;');
+      expect(logoSrc).toContain('const rAp = isThinking ? 28.125 : 21.875;');
+      expect(logoSrc).toContain('const rHex = rAp / Math.cos((180 / BLADES) * DEG);');
       expect(logoSrc).toContain('data-aperture-radius={rAp}');
-      expect(logoSrc).toContain("transform={isThinking ? 'rotate(15 100 100)' : undefined}");
+      expect(logoSrc).toContain("transform={isThinking ? 'rotate(30 100 100)' : undefined}");
     },
   );
 

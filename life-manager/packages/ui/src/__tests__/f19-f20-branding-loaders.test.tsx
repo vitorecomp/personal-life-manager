@@ -15,7 +15,7 @@ import {
 } from '../index';
 
 describe('F19 & F20 — REF-10 System Aperture Logo, REF-09 Boot Astrolabe, REF-08 Thinking Orb & REF-11/12 Loaders', () => {
-  it('renders <SystemApertureLogo /> with all 5 concentric layers, 24 turbine fins, 36 gear teeth, 8 shutter blades, and status iris', () => {
+  it('renders <SystemApertureLogo /> with its orange outer reticle, 6 shutter blades, and status iris', () => {
     const { container, rerender } = render(
       <SystemApertureLogo status="online" isThinking={false} />,
     );
@@ -24,28 +24,29 @@ describe('F19 & F20 — REF-10 System Aperture Logo, REF-09 Boot Astrolabe, REF-
     expect(svg).toBeTruthy();
     expect(svg.getAttribute('viewBox')).toBe('0 0 200 200');
 
-    // All 5 layers present
+    // Layers drawn to read at 32 px: outer reticle (1), shutter (4), iris (5). The old turbine (2) and
+    // gear (3) layers were dropped in the redraw.
     expect(container.querySelector('g[data-layer="1"][data-layer-name="outer-reticle"]')).toBeTruthy();
-    expect(container.querySelector('g[data-layer="2"][data-layer-name="turbine-ring"]')).toBeTruthy();
-    expect(container.querySelector('g[data-layer="3"][data-layer-name="gear-collar"]')).toBeTruthy();
     expect(container.querySelector('g[data-layer="4"][data-layer-name="shutter-blades"]')).toBeTruthy();
     expect(container.querySelector('g[data-layer="5"][data-layer-name="status-iris"]')).toBeTruthy();
+    expect(container.querySelector('g[data-layer="2"], g[data-layer="3"]')).toBeNull();
 
-    // Exact element counts
-    expect(container.querySelectorAll('[data-turbine-fin]')).toHaveLength(24);
-    expect(container.querySelectorAll('[data-gear-tooth]')).toHaveLength(36);
-    expect(container.querySelectorAll('[data-shutter-blade]')).toHaveLength(8);
+    // Exact element counts: a 4-arc #F87C18 ring and 6 blades
+    const reticleArcs = container.querySelectorAll('[data-reticle-arc]');
+    expect(reticleArcs).toHaveLength(4);
+    reticleArcs.forEach((arc) => expect(arc.getAttribute('stroke')).toBe('#F87C18'));
+    expect(container.querySelectorAll('[data-shutter-blade]')).toHaveLength(6);
 
-    // Online iris is phosphor #A8F040, resting aperture radius is 24.5
+    // Online iris is phosphor #A8F040, resting aperture radius is 21.875 (3.5 px at 32 px)
     const irisOnline = container.querySelector('[data-layer="5"]')!;
     expect(irisOnline.getAttribute('data-iris-color')).toBe('#A8F040');
     const shutterRest = container.querySelector('[data-layer="4"]')!;
-    expect(shutterRest.getAttribute('data-aperture-radius')).toBe('24.5');
+    expect(shutterRest.getAttribute('data-aperture-radius')).toBe('21.875');
 
-    // Rerender offline + thinking -> amber #F59E0B iris & dilated 29 radius
+    // Rerender offline + thinking -> amber #F59E0B iris & dilated 28.125 radius (4.5 px)
     rerender(<SystemApertureLogo status="offline" isThinking />);
     expect(container.querySelector('[data-layer="5"]')?.getAttribute('data-iris-color')).toBe('#F59E0B');
-    expect(container.querySelector('[data-layer="4"]')?.getAttribute('data-aperture-radius')).toBe('29');
+    expect(container.querySelector('[data-layer="4"]')?.getAttribute('data-aperture-radius')).toBe('28.125');
 
     // Verify prefers-reduced-motion preserves dilated state while disabling spin class
     const origMatchMedia = window.matchMedia;
@@ -64,7 +65,7 @@ describe('F19 & F20 — REF-10 System Aperture Logo, REF-09 Boot Astrolabe, REF-
     const rmSvg = rmContainer.querySelector('[data-fui="system-aperture-logo"]')!;
     expect(rmSvg.getAttribute('data-reduced-motion')).toBe('true');
     const rmShutter = rmContainer.querySelector('[data-layer="4"]')!;
-    expect(rmShutter.getAttribute('data-aperture-radius')).toBe('29');
+    expect(rmShutter.getAttribute('data-aperture-radius')).toBe('28.125');
     expect(rmShutter.classList.contains('fui-motion-spin')).toBe(false);
 
     Object.defineProperty(window, 'matchMedia', {

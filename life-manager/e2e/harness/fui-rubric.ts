@@ -1573,7 +1573,7 @@ export const FUI_COMPLIANT_SELF_TEST_HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>HERMES // OS — FUI Compliant Self-Test</title>
+<title>Personal Life Manager — FUI Compliant Self-Test</title>
 <style>
   :root {
     --fui-bg-carbon: #08080B;
@@ -1661,7 +1661,7 @@ export const FUI_COMPLIANT_SELF_TEST_HTML = `<!doctype html>
 <body>
   <div id="boot-gate" data-fui-boot>[1 // DB_ONLINE]</div>
   <header>
-    <svg data-testid="system-aperture-logo" width="40" height="40" viewBox="0 0 100 100" aria-label="HERMES // OS Aperture Logo">
+    <svg data-testid="system-aperture-logo" width="40" height="40" viewBox="0 0 100 100" aria-label="Personal Life Manager Aperture Logo">
       <g data-layer="reticle"><circle cx="50" cy="50" r="46" fill="none" stroke="#2A323B" stroke-width="3" stroke-dasharray="18 6" /></g>
       <g data-layer="turbine"><circle cx="50" cy="50" r="39" fill="none" stroke="#8A96A3" stroke-width="4" stroke-dasharray="3 4" /></g>
       <g data-layer="gear"><circle cx="50" cy="50" r="31" fill="none" stroke="#F87C18" stroke-width="5" stroke-dasharray="3 2.4" /></g>
@@ -1671,7 +1671,7 @@ export const FUI_COMPLIANT_SELF_TEST_HTML = `<!doctype html>
         <circle cx="50" cy="50" r="5" fill="#08080B" />
       </g>
     </svg>
-    <strong>HERMES // OS</strong>
+    <strong>PERSONAL LIFE MANAGER</strong>
     <span class="status-dot"></span>
     <nav>
       <a href="#dashboard">DASHBOARD</a>

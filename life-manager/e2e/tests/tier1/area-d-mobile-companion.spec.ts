@@ -62,7 +62,7 @@ async function openMobileSurface(page: Page, surface: MobileSurface): Promise<vo
     .filter({ hasText: new RegExp(`^${surface}$`) });
   await expect(navButton).toBeVisible();
   await navButton.click();
-  await expect(shell).toContainText(`HERMES COMPANION // ${surface}`);
+  await expect(shell).toContainText(`PERSONAL LIFE MANAGER // ${surface}`);
 }
 
 test.describe('Area D Tier 1 — Mobile Companion App (F33, F34, F35)', () => {
@@ -75,7 +75,7 @@ test.describe('Area D Tier 1 — Mobile Companion App (F33, F34, F35)', () => {
   // =========================================================================
 
   test(
-    '[T1][F33] capacitor.config.ts and package.json lock HERMES Companion appId, webDir, and native HTTP config',
+    '[T1][F33] capacitor.config.ts and package.json lock the Personal Life Manager appName, appId, webDir, and native HTTP config',
     { tag: ['@tier1', '@F33'] },
     async () => {
       const capConfigPath = path.join(
@@ -111,7 +111,7 @@ test.describe('Area D Tier 1 — Mobile Companion App (F33, F34, F35)', () => {
 
       const capText = fs.readFileSync(capConfigPath, 'utf8');
       expect(capText).toContain('dev.vitorx86.hermes.companion');
-      expect(capText).toContain('HERMES Companion');
+      expect(capText).toContain('Personal Life Manager');
       expect(capText).toContain("webDir: 'dist'");
       expect(capText).toContain('#08080B');
       expect(capText).toContain('allowMixedContent: true');
@@ -159,7 +159,7 @@ test.describe('Area D Tier 1 — Mobile Companion App (F33, F34, F35)', () => {
 
       await waitForAppReady(page, E2E_URLS.mobileUrl);
       const title = await page.title();
-      expect(title).toMatch(/HERMES Companion/i);
+      expect(title).toMatch(/Personal Life Manager/i);
       const rootChildren = await page.evaluate(
         () => document.getElementById('root')?.children.length ?? 0,
       );

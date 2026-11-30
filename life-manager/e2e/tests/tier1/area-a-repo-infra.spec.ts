@@ -333,7 +333,7 @@ test.describe('Area A Tier 1 — Repository Hygiene, Infrastructure, Migrations 
   );
 
   test(
-    '[T1][F03] .env.example defines all HERMES // OS backend/gateway keys while preserving 100% of crawler and script keys',
+    '[T1][F03] .env.example defines all Personal Life Manager backend/gateway keys while preserving 100% of crawler and script keys',
     { tag: ['@tier1', '@F03'] },
     async () => {
       const envExample = fs.readFileSync(
@@ -350,7 +350,7 @@ test.describe('Area A Tier 1 — Repository Hygiene, Infrastructure, Migrations 
         }
       }
 
-      // HERMES // OS runtime & auth keys
+      // Personal Life Manager runtime & auth keys
       expect(envMap.get('PORT')).toBe('8080');
       expect(envMap.get('STATIC_DIST_DIR')).toBe('life-manager/apps/web/dist');
       expect(envMap.get('SECOND_BRAIN_DIR')).toBe('data/second-brain');

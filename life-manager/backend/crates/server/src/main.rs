@@ -99,7 +99,7 @@ async fn run_monolith() -> anyhow::Result<()> {
     let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
-    tracing::info!("HERMES // OS unified server listening on http://{bind_addr}");
+    tracing::info!("Personal Life Manager unified server listening on http://{bind_addr}");
 
     shutdown::serve(listener, app, shutdown, shutdown::DEFAULT_GRACE).await?;
     Ok(())
@@ -132,7 +132,7 @@ async fn run_service(service: Service) -> anyhow::Result<()> {
     let app = build_service_router(service, state);
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
-    tracing::info!("HERMES // OS {service} service listening on http://{bind_addr}");
+    tracing::info!("Personal Life Manager {service} service listening on http://{bind_addr}");
 
     shutdown::serve(listener, app, shutdown, shutdown::DEFAULT_GRACE).await?;
     Ok(())

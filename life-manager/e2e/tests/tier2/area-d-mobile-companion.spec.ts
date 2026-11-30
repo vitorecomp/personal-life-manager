@@ -43,7 +43,7 @@ async function openMobileSurface(page: Page, surface: MobileSurface): Promise<vo
     .filter({ hasText: new RegExp(`^${surface}$`) });
   await expect(navButton).toBeVisible();
   await navButton.click();
-  await expect(shell).toContainText(`HERMES COMPANION // ${surface}`);
+  await expect(shell).toContainText(`PERSONAL LIFE MANAGER // ${surface}`);
 }
 
 test.describe('Area D Tier 2 — Mobile Companion Boundary, Negative & Resilience (F33, F34, F35)', () => {

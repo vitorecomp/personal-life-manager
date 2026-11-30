@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'dev.vitorx86.hermes.companion',
-  appName: 'HERMES Companion',
+  appName: 'Personal Life Manager',
   webDir: 'dist',
   backgroundColor: '#08080B',
   android: {

@@ -1781,7 +1781,7 @@ impl ServerHandler for HermesMcpServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("hermes-os-mcp", "1.0.0"))
             .with_instructions(
-                "HERMES // OS Life Operations MCP Server (7 domains: dashboards, todos, routines, goals, courses, finance, servers)",
+                "Personal Life Manager MCP Server (7 domains: dashboards, todos, routines, goals, courses, finance, servers)",
             )
     }
 

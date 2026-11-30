@@ -262,7 +262,7 @@ pub async fn request_guard_middleware(
     {
         tracing::warn!(host = %h, path = %req.uri().path(), "Rejected request for a host that is not allowed");
         return ServerError(ApiError::forbidden(format!(
-            "Host '{h}' is not allowed. HERMES // OS answers to IP addresses, localhost, \
+            "Host '{h}' is not allowed. Personal Life Manager answers to IP addresses, localhost, \
              single-label LAN names and .local/.lan/.home/.internal/.home.arpa names \
              (DNS-rebinding guard). To reach it through this name, add it to ALLOWED_HOSTS \
              (comma-separated) in .env and recreate the server containers."
@@ -280,7 +280,7 @@ pub async fn request_guard_middleware(
         tracing::warn!(origin = %origin, path = %req.uri().path(), method = %req.method(), "Rejected cross-site browser request");
         return ServerError(ApiError::forbidden(format!(
             "Cross-site request blocked (origin '{origin}'). Pages from other sites can't call the \
-             HERMES // OS API. To allow a trusted origin, add it to CORS_ALLOWED_ORIGINS \
+             Personal Life Manager API. To allow a trusted origin, add it to CORS_ALLOWED_ORIGINS \
              (comma-separated) in .env and recreate the server containers."
         )))
         .into_response();

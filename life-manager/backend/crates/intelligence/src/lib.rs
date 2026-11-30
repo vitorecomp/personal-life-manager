@@ -214,6 +214,7 @@ mod tests {
             })),
             allowed_tools: None,
             bypass_approval_gate: false,
+            requested_policy: None,
         };
 
         let finance_outcome = svc
@@ -1279,6 +1280,7 @@ mod tests {
             knight_policy: Some(serde_json::json!({"*": "AUTO", "finance.*": "AUTO"})),
             allowed_tools: Some(vec!["finance.*".to_string()]),
             bypass_approval_gate: false,
+            requested_policy: None,
         };
         assert_eq!(
             evaluate_effective_autonomy_tier(fin_upsert, &serde_json::json!({}), &auto_ctx)

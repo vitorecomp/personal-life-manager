@@ -577,8 +577,17 @@ impl LifeOpsService {
     }
 
     pub async fn recalculate_goal_rollups(&self, goal_id: Uuid) -> Result<GoalWithDetails, ApiError> {
+        self.recalculate_goal_rollups_with(goal_id, true).await
+    }
+
+    /// [`Self::recalculate_goal_rollups`], optionally without the `GoalPaceAtRisk` event.
+    pub async fn recalculate_goal_rollups_with(
+        &self,
+        goal_id: Uuid,
+        emit_risk_event: bool,
+    ) -> Result<GoalWithDetails, ApiError> {
         let goal = self.fetch_goal_row(goal_id).await?;
-        self.build_goal_with_details(goal, true).await
+        self.build_goal_with_details(goal, emit_risk_event).await
     }
 
     async fn evaluate_kr_progress(&self, kr: &mut GoalKeyResult) -> Result<Decimal, ApiError> {

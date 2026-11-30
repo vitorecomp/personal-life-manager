@@ -37,7 +37,8 @@ if [[ -z "$REPO_URL" ]]; then
     exit 1
 fi
 
-echo -e "${GREEN}==> Repository URL detected:${NC} $REPO_URL"
+# An https URL may carry a token (https://<TOKEN>@github.com/...): never print it.
+echo -e "${GREEN}==> Repository URL detected:${NC} $(sed -E 's#(://)[^/@]+@#\1***@#' <<<"$REPO_URL")"
 echo -e "${GREEN}==> Target second brain directory:${NC} $TARGET_DIR"
 
 if [[ -d "$TARGET_DIR/.git" ]]; then
@@ -53,9 +54,17 @@ elif [[ -d "$TARGET_DIR" ]]; then
     trap 'rm -rf "$TMP_DIR"' EXIT
     git clone --no-checkout "$REPO_URL" "$TMP_DIR/repo"
     mv "$TMP_DIR/repo/.git" "$TARGET_DIR/.git"
-    # A --no-checkout clone leaves the index empty, so check the files out from HEAD (not the index).
-    git -C "$TARGET_DIR" checkout HEAD -- .
+    # A --no-checkout clone leaves the index empty: fill it from HEAD, then write only the files that
+    # don't exist yet. Notes already here (SilverBullet's index.md, notes Hermes wrote) are never
+    # overwritten; where they differ from the repository they show up below as changes to review.
+    git -C "$TARGET_DIR" reset -q
+    git -C "$TARGET_DIR" checkout-index --all 2>/dev/null || true
     echo ".gitkeep" >> "$TARGET_DIR/.git/info/exclude"
+    if [[ -n "$(git -C "$TARGET_DIR" status --porcelain --untracked-files=no)" ]]; then
+        echo -e "${YELLOW}==> These files were already here and differ from the repository (kept as they were):${NC}"
+        git -C "$TARGET_DIR" status --short --untracked-files=no
+        echo "    Review with: git -C \"$TARGET_DIR\" diff"
+    fi
     echo -e "${GREEN}==> Second brain successfully cloned!${NC}"
 else
     echo -e "${YELLOW}==> Cloning Obsidian Second Brain repository...${NC}"

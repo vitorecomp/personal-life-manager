@@ -6,12 +6,16 @@ pub mod courses;
 pub mod dashboards;
 pub mod finance;
 pub mod goals;
+pub mod mcp_tools;
+pub mod ports;
 pub mod routines;
 pub mod servers;
 pub mod service;
 pub mod sync;
 pub mod test_support;
 pub mod todos;
+pub mod undo;
+pub mod workers;
 
 pub use config::LifeOpsConfig;
 pub use hermes_domain::{MOBILE_SYNC_TABLES, SYSTEM_VERSION};
@@ -66,7 +70,8 @@ mod tests {
     async fn migrations_and_seeded_defaults_apply_and_verify_immediately() {
         let test_db = TestDb::new().await;
 
-        // 1. Verify all 36 application tables exist in public schema
+        // 1. Verify all 37 application tables exist in public schema (36 + 0005's
+        // internal_service_secret)
         let table_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.tables \
              WHERE table_schema = 'public' AND table_name != '_sqlx_migrations'",
@@ -74,7 +79,7 @@ mod tests {
         .fetch_one(&test_db.pool)
         .await
         .expect("count tables");
-        assert_eq!(table_count, 36, "Expected 36 application tables in public schema");
+        assert_eq!(table_count, 37, "Expected 37 application tables in public schema");
 
         // 2. Verify seeded operator password hash works immediately right after migration (before ensure_admin_user)
         let seeded_hash: String =
@@ -2081,8 +2086,8 @@ mod tests {
         assert_eq!(parsed_syllabus.course.total_items, 3);
         assert_eq!(parsed_syllabus.course.estimated_total_minutes, 135);
 
-        let quiz = svc
-            .create_course_quiz(
+        let (quiz_session, quiz) = svc
+            .prepare_course_quiz(
                 imported.course.id,
                 CourseQuizRequest {
                     lesson_id: Some(lessons[0].id),
@@ -2090,8 +2095,10 @@ mod tests {
                 },
             )
             .await
-            .expect("create_course_quiz");
+            .expect("prepare_course_quiz");
         assert!(quiz.session_key.starts_with("sess_quiz_"));
+        assert_eq!(quiz_session.session_key.as_deref(), Some(quiz.session_key.as_str()));
+        assert_eq!(quiz_session.last_route_context.as_ref().unwrap()["course_id"], imported.course.id.to_string());
 
         let lab_todo = svc
             .spawn_course_todo(

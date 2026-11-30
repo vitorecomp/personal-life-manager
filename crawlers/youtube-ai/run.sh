@@ -12,6 +12,8 @@ set -euo pipefail
 #   YOUTUBE_AI_MODE          optional, flex (default), standard, priority or batch
 #   YOUTUBE_AI_WORKERS       optional, calls at the same time (default 4)
 #   YOUTUBE_AI_BATCH_SIZE    optional, batch mode: videos per job (default 50)
+#   YOUTUBE_AI_TIMEOUT       optional, seconds per Gemini request (default 3600)
+#   YOUTUBE_AI_CLASSIFY_MODEL optional, model for the classification step (default: YOUTUBE_AI_MODEL)
 #
 # Usage: ./run.sh [youtube-ai.py args]   e.g. ./run.sh --max-videos 3 --dry-run
 
@@ -72,7 +74,8 @@ STOPPING
 
 SETTINGS (project root .env)
   GEMINI_API_KEY (required), YOUTUBE_LISTS_DB, YOUTUBE_LISTS_NOTES_DIR,
-  YOUTUBE_AI_MODEL, YOUTUBE_AI_MODE, YOUTUBE_AI_MAX_VIDEOS, YOUTUBE_AI_WORKERS, YOUTUBE_AI_BATCH_SIZE
+  YOUTUBE_AI_MODEL, YOUTUBE_AI_MODE, YOUTUBE_AI_MAX_VIDEOS, YOUTUBE_AI_WORKERS, YOUTUBE_AI_BATCH_SIZE,
+  YOUTUBE_AI_TIMEOUT, YOUTUBE_AI_CLASSIFY_MODEL
 
 FILES
   prompts/              the prompts and the categories table (editable)
@@ -114,5 +117,7 @@ YOUTUBE_AI_MAX_VIDEOS="$(env_value YOUTUBE_AI_MAX_VIDEOS)" \
 YOUTUBE_AI_MODE="$(env_value YOUTUBE_AI_MODE)" \
 YOUTUBE_AI_WORKERS="$(env_value YOUTUBE_AI_WORKERS)" \
 YOUTUBE_AI_BATCH_SIZE="$(env_value YOUTUBE_AI_BATCH_SIZE)" \
+YOUTUBE_AI_TIMEOUT="$(env_value YOUTUBE_AI_TIMEOUT)" \
+YOUTUBE_AI_CLASSIFY_MODEL="$(env_value YOUTUBE_AI_CLASSIFY_MODEL)" \
     "$VENV_DIR/bin/python" "$SCRIPT_DIR/youtube-ai.py" \
     --db "$(absolute "$DB_FILE")" --notes-dir "$(absolute "$NOTES_DIR")" "$@"

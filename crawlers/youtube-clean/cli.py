@@ -13,6 +13,11 @@ from youtube.client import YouTube, YouTubeError
 
 REASONS = ("private", "deleted", "unavailable")
 
+# "unavailable" is a guess (no placeholder title, not playable, no length). If it suddenly matches most
+# of a playlist, YouTube probably changed its page format; don't empty the playlist on that guess.
+UNAVAILABLE_MAX_SHARE = 0.5
+UNAVAILABLE_MIN_COUNT = 5
+
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Remove deleted and private videos from your YouTube playlists.")
@@ -25,6 +30,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--include-liked", action="store_true", help="Also un-like unavailable videos in Liked videos.")
     parser.add_argument("--limit", type=int, default=0, help="Remove at most this many videos in this run (0 = no limit).")
     parser.add_argument("--log", help="CSV log of removals (default: youtube-clean-log.csv next to the database).")
+    parser.add_argument("--force", action="store_true",
+                        help="Remove 'unavailable' videos even when they are most of a playlist (normally skipped as suspicious).")
     args = parser.parse_args(argv)
     args.only = {r.strip() for r in args.only.split(",") if r.strip()}
     unknown = args.only - set(REASONS)
@@ -61,6 +68,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             failures += 1
             continue
         gone = [e for e in entries if e.reason in args.only]
+        unavailable = sum(1 for e in gone if e.reason == "unavailable")
+        if (not args.force and unavailable > UNAVAILABLE_MIN_COUNT
+                and unavailable > UNAVAILABLE_MAX_SHARE * len(entries)):
+            print(f"{playlist['title']}: {unavailable} of {len(entries)} videos look 'unavailable' - too many to "
+                  "trust (YouTube may have changed its page); leaving them. Check the playlist, then use --force.",
+                  file=sys.stderr)
+            gone = [e for e in gone if e.reason != "unavailable"]
         if not gone:
             continue
         counts = Counter(e.reason for e in gone)
@@ -88,10 +102,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 def remove(youtube: YouTube, log_path: str, playlist: dict, entries: list) -> tuple:
-    """Remove entries (in requests of REMOVALS_PER_REQUEST); returns (removed, failed requests)."""
+    """Remove entries (in requests of REMOVALS_PER_REQUEST); returns (removed, failed requests).
+
+    Each video is logged as "sending" before its request goes out, then with the outcome, so the log
+    has it even if the run dies mid-request."""
     removed = failed = 0
     if playlist["id"] == "LL":
         for e in entries:
+            log_removals(log_path, playlist["id"], playlist["title"], [e], "sending")
             try:
                 youtube.unlike(e.video_id)
                 log_removals(log_path, playlist["id"], playlist["title"], [e], "unliked")
@@ -102,6 +120,7 @@ def remove(youtube: YouTube, log_path: str, playlist: dict, entries: list) -> tu
         return removed, failed
     for start in range(0, len(entries), REMOVALS_PER_REQUEST):
         chunk = entries[start:start + REMOVALS_PER_REQUEST]
+        log_removals(log_path, playlist["id"], playlist["title"], chunk, "sending")
         try:
             youtube.remove(playlist["id"], chunk)
             log_removals(log_path, playlist["id"], playlist["title"], chunk, "removed")

@@ -8,6 +8,7 @@ use hermes_domain::{
     error::ApiError,
     events::SystemEvent,
     id::{MOBILE_SYNC_TABLES, is_mobile_sync_table, new_uuid_v7},
+    internal::{GoalInput, InternalEvent},
     sync::{
         SyncChangeEntry, SyncMutationInput, SyncOp, SyncPullResponse, SyncPushRequest,
         SyncPushResponse,
@@ -18,6 +19,23 @@ use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::service::LifeOpsService;
+
+/// Transaction-scoped advisory lock that serializes writers of `sync_change_log` so `server_seq`
+/// follows commit order (see `migrations/0004_sync_log_commit_order.sql`, which uses the same key).
+pub const SYNC_LOG_LOCK_KEY: i64 = 8_642_080;
+
+/// Takes the sync log lock up front. Needed by transactions that row-lock synced rows
+/// (`SELECT ... FOR UPDATE`) before writing them: the triggers would otherwise take the log lock
+/// while those row locks are held, which can deadlock against another writer.
+pub(crate) async fn lock_sync_change_log(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(), ApiError> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(SYNC_LOG_LOCK_KEY)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
 
 impl LifeOpsService {
     /// Apply a batch of mobile outbox mutations strictly scoped to the 8 mobile sync tables.
@@ -31,10 +49,13 @@ impl LifeOpsService {
         }
 
         let mut tx = self.pool.begin().await?;
+        lock_sync_change_log(&mut tx).await?;
         let mut applied_count = 0usize;
         let mut conflicts_resolved = 0usize;
         let mut pending_events: Vec<SystemEvent> = Vec::new();
         let mut checkin_dates_to_export: Vec<NaiveDate> = Vec::new();
+        // Tables this push wrote, for the derived-data events sent after the commit.
+        let mut touched_tables: HashSet<&str> = HashSet::new();
 
         for mutation in &req.mutations {
             let mut_id_str = mutation.mutation_id.to_string();
@@ -53,6 +74,7 @@ impl LifeOpsService {
 
             let client_ts = resolve_client_timestamp(mutation);
             let table = mutation.entity_table.trim();
+            touched_tables.insert(table);
 
             match table {
                 "projects" => {
@@ -175,8 +197,25 @@ impl LifeOpsService {
 
         tx.commit().await?;
 
-        for log_date in checkin_dates_to_export {
-            let _ = self.export_daily_checkin_markdown_by_date(log_date).await;
+        // Sync writes the replicated rows itself (one transaction, the documented exception to
+        // table ownership); what other domains derive from them is theirs to recompute: the
+        // routines service exports the check-in notes, goals recompute rollups, courses their
+        // study time.
+        if !checkin_dates_to_export.is_empty() {
+            checkin_dates_to_export.sort();
+            checkin_dates_to_export.dedup();
+            self.emit_internal(Some(InternalEvent::DailyCheckinChanged {
+                dates: checkin_dates_to_export,
+            }));
+        }
+        if ["projects", "tasks", "routine_items", "routine_logs"]
+            .iter()
+            .any(|t| touched_tables.contains(t))
+        {
+            self.emit_internal(InternalEvent::goal_inputs([GoalInput::All]));
+        }
+        if touched_tables.contains("time_sessions") {
+            self.emit_internal(Some(InternalEvent::StudyTimeChanged { course_ids: None }));
         }
 
         for ev in pending_events {
@@ -192,8 +231,9 @@ impl LifeOpsService {
     }
 
     /// Pull delta changes across the 8 mobile sync tables after `since`.
-    /// When `since == 0`, returns a full bootstrap snapshot in topological FK order plus tombstones.
-    /// When `since > 0`, returns ordered `sync_change_log` entries with `server_seq > since`.
+    /// When `since == 0` and the whole state fits in one page, returns a bootstrap snapshot in
+    /// topological FK order plus tombstones. Otherwise returns ordered `sync_change_log` entries
+    /// with `server_seq > since`, paged by `next_seq`.
     pub async fn sync_pull(&self, since: i64, limit: usize) -> Result<SyncPullResponse, ApiError> {
         if since < 0 {
             return Err(ApiError::bad_request("since must be >= 0"));
@@ -293,19 +333,34 @@ impl LifeOpsService {
                 });
             }
 
-            let has_more = changes.len() > clamped_limit;
-            if has_more {
-                changes.truncate(clamped_limit);
+            if changes.len() <= clamped_limit {
+                return Ok(SyncPullResponse {
+                    changes,
+                    latest_server_seq,
+                    next_seq: latest_server_seq,
+                    has_more: false,
+                });
             }
-
-            return Ok(SyncPullResponse {
-                changes,
-                latest_server_seq,
-                next_seq: latest_server_seq,
-                has_more,
-            });
+            // The snapshot doesn't fit in one page, and it can't be cut anywhere: all its rows
+            // carry the same seq, so a truncated page with `next_seq = latest` made the client skip
+            // the rest, and re-sorting by each row's last change could send a task before the
+            // project it references (the phone enforces FKs). Replay the change log from the
+            // start instead: every write to the 8 tables is in it (triggers since 0002), in
+            // causal order, and it pages correctly by `server_seq`.
         }
 
+        self.pull_change_log(since, clamped_limit, latest_server_seq)
+            .await
+    }
+
+    /// `sync_change_log` entries with `server_seq > since`, at most `limit`, in seq order.
+    /// Seq order is commit order (0004), so `next_seq` never jumps over a row that commits later.
+    async fn pull_change_log(
+        &self,
+        since: i64,
+        clamped_limit: usize,
+        latest_server_seq: i64,
+    ) -> Result<SyncPullResponse, ApiError> {
         let fetch_limit = (clamped_limit + 1) as i64;
         let rows = sqlx::query(
             "SELECT server_seq, entity_table, entity_id, op, payload, changed_at \
@@ -463,6 +518,28 @@ fn json_decimal(payload: &serde_json::Value, key: &str) -> Option<Decimal> {
         Decimal::from_str(&format!("{f}")).ok()
     } else {
         val.as_i64().map(|n| Decimal::new(n, 0))
+    }
+}
+
+/// PATCH semantics for a nullable column in a sync payload: `None` when the key is absent (or its
+/// value doesn't parse) -> keep the column; `Some(None)` for an explicit `null` -> clear it;
+/// `Some(Some(v))` -> set it.
+fn json_nullable<T>(
+    payload: &serde_json::Value,
+    key: &str,
+    parse: impl Fn(&serde_json::Value, &str) -> Option<T>,
+) -> Option<Option<T>> {
+    match payload.get(key)? {
+        serde_json::Value::Null => Some(None),
+        _ => parse(payload, key).map(Some),
+    }
+}
+
+/// Splits a `json_nullable` result into the value to bind and whether the column is written.
+fn nullable_bind<T>(field: Option<Option<T>>) -> (Option<T>, bool) {
+    match field {
+        Some(value) => (value, true),
+        None => (None, false),
     }
 }
 
@@ -637,12 +714,32 @@ async fn apply_task_mutation(
             return Ok(MutationOutcome::AppliedTriggerFired);
         }
 
-        let status = json_str(&mutation.payload, "status");
-        let completed_at = if status == Some("done") {
-            Some(json_datetime(&mutation.payload, "completed_at").unwrap_or(client_ts))
-        } else {
-            json_datetime(&mutation.payload, "completed_at")
+        let payload = &mutation.payload;
+        let status = json_str(payload, "status");
+        let completed_at = match status {
+            Some("done") => Some(Some(json_datetime(payload, "completed_at").unwrap_or(client_ts))),
+            // Reopened (any other status): the task is no longer completed.
+            Some(_) => Some(None),
+            None => json_nullable(payload, "completed_at", json_datetime),
         };
+
+        // The outbox sends whole rows, so an explicit `null` on a column the phone keeps current
+        // from pulls means "cleared on the phone" and clears it here too. Columns the phone doesn't
+        // refresh when re-pulling an existing task (goal/course/lesson/parent/vault/recurrence)
+        // may hold stale nulls there, so for those `null` still means "unchanged".
+        let (project_id, set_project_id) =
+            nullable_bind(json_nullable(payload, "project_id", json_uuid));
+        let (scheduled_date, set_scheduled_date) =
+            nullable_bind(json_nullable(payload, "scheduled_date", json_date));
+        let (due_date, set_due_date) =
+            nullable_bind(json_nullable(payload, "due_date", json_datetime));
+        let (estimated_minutes, set_estimated_minutes) =
+            nullable_bind(json_nullable(payload, "estimated_minutes", json_i32));
+        let (energy_level, set_energy_level) = nullable_bind(match payload.get("energy_level") {
+            Some(serde_json::Value::Null) => Some(None),
+            _ => energy_level.map(Some),
+        });
+        let (completed_at, set_completed_at) = nullable_bind(completed_at);
 
         let row = sqlx::query(
             "UPDATE tasks SET \
@@ -650,49 +747,55 @@ async fn apply_task_mutation(
                 description_md = COALESCE($3, description_md), \
                 status = COALESCE($4, status), \
                 priority = COALESCE($5, priority), \
-                project_id = COALESCE($6, project_id), \
+                project_id = CASE WHEN $23 THEN $6 ELSE project_id END, \
                 goal_id = COALESCE($7, goal_id), \
                 course_id = COALESCE($8, course_id), \
                 lesson_id = COALESCE($9, lesson_id), \
                 parent_task_id = COALESCE($10, parent_task_id), \
                 blocked_by_task_ids = COALESCE($11, blocked_by_task_ids), \
                 vault_note_path = COALESCE($12, vault_note_path), \
-                scheduled_date = COALESCE($13, scheduled_date), \
-                due_date = COALESCE($14, due_date), \
-                estimated_minutes = COALESCE($15, estimated_minutes), \
+                scheduled_date = CASE WHEN $24 THEN $13 ELSE scheduled_date END, \
+                due_date = CASE WHEN $25 THEN $14 ELSE due_date END, \
+                estimated_minutes = CASE WHEN $26 THEN $15 ELSE estimated_minutes END, \
                 actual_seconds = COALESCE($16, actual_seconds), \
-                energy_level = COALESCE($17, energy_level), \
+                energy_level = CASE WHEN $27 THEN $17 ELSE energy_level END, \
                 tags = COALESCE($18, tags), \
                 recurrence_rule = COALESCE($19, recurrence_rule), \
                 sort_order = COALESCE($20, sort_order), \
-                completed_at = COALESCE($21, completed_at), \
+                completed_at = CASE WHEN $28 THEN $21 ELSE completed_at END, \
                 updated_at = $22, \
                 deleted_at = NULL \
              WHERE id = $1 \
              RETURNING status",
         )
         .bind(id)
-        .bind(json_str(&mutation.payload, "title"))
-        .bind(json_str(&mutation.payload, "description_md"))
+        .bind(json_str(payload, "title"))
+        .bind(json_str(payload, "description_md"))
         .bind(status)
         .bind(normalized_priority)
-        .bind(json_uuid(&mutation.payload, "project_id"))
-        .bind(json_uuid(&mutation.payload, "goal_id"))
-        .bind(json_uuid(&mutation.payload, "course_id"))
-        .bind(json_uuid(&mutation.payload, "lesson_id"))
-        .bind(json_uuid(&mutation.payload, "parent_task_id"))
+        .bind(project_id)
+        .bind(json_uuid(payload, "goal_id"))
+        .bind(json_uuid(payload, "course_id"))
+        .bind(json_uuid(payload, "lesson_id"))
+        .bind(json_uuid(payload, "parent_task_id"))
         .bind(blocked_by)
-        .bind(json_str(&mutation.payload, "vault_note_path"))
-        .bind(json_date(&mutation.payload, "scheduled_date"))
-        .bind(json_datetime(&mutation.payload, "due_date"))
-        .bind(json_i32(&mutation.payload, "estimated_minutes"))
-        .bind(json_i64(&mutation.payload, "actual_seconds"))
+        .bind(json_str(payload, "vault_note_path"))
+        .bind(scheduled_date)
+        .bind(due_date)
+        .bind(estimated_minutes)
+        .bind(json_i64(payload, "actual_seconds"))
         .bind(energy_level)
         .bind(tags)
-        .bind(json_str(&mutation.payload, "recurrence_rule"))
-        .bind(json_i32(&mutation.payload, "sort_order"))
+        .bind(json_str(payload, "recurrence_rule"))
+        .bind(json_i32(payload, "sort_order"))
         .bind(completed_at)
         .bind(client_ts)
+        .bind(set_project_id)
+        .bind(set_scheduled_date)
+        .bind(set_due_date)
+        .bind(set_estimated_minutes)
+        .bind(set_energy_level)
+        .bind(set_completed_at)
         .fetch_one(&mut **tx)
         .await?;
 
@@ -1170,11 +1273,17 @@ async fn apply_routine_log_mutation(
             return Ok(MutationOutcome::AppliedTriggerFired);
         }
 
+        // Explicit `null` clears (e.g. a log toggled back from completed has no completed_at);
+        // an absent key leaves the column unchanged.
+        let (numeric_value, set_numeric_value) =
+            nullable_bind(json_nullable(&mutation.payload, "numeric_value", json_decimal));
+        let (completed_at, set_completed_at) =
+            nullable_bind(json_nullable(&mutation.payload, "completed_at", json_datetime));
         let updated = sqlx::query(
             "UPDATE routine_logs SET \
                 status = COALESCE($2, status), \
-                numeric_value = COALESCE($3, numeric_value), \
-                completed_at = COALESCE($4, completed_at), \
+                numeric_value = CASE WHEN $7 THEN $3 ELSE numeric_value END, \
+                completed_at = CASE WHEN $8 THEN $4 ELSE completed_at END, \
                 notes = COALESCE($5, notes), \
                 updated_at = $6, \
                 deleted_at = NULL \
@@ -1183,10 +1292,12 @@ async fn apply_routine_log_mutation(
         )
         .bind(target_id)
         .bind(json_str(&mutation.payload, "status"))
-        .bind(json_decimal(&mutation.payload, "numeric_value"))
-        .bind(json_datetime(&mutation.payload, "completed_at"))
+        .bind(numeric_value)
+        .bind(completed_at)
         .bind(json_str(&mutation.payload, "notes"))
         .bind(client_ts)
+        .bind(set_numeric_value)
+        .bind(set_completed_at)
         .fetch_one(&mut **tx)
         .await?;
 
@@ -1221,7 +1332,11 @@ async fn apply_routine_log_mutation(
     };
     let date = log_date.unwrap_or_else(|| client_ts.date_naive());
     let status = json_str(&mutation.payload, "status").unwrap_or("completed");
-    let completed_at = json_datetime(&mutation.payload, "completed_at").or(Some(client_ts));
+    // Absent -> stamped with the client time (as before); explicit `null` -> stays NULL.
+    let completed_at = match json_nullable(&mutation.payload, "completed_at", json_datetime) {
+        Some(explicit) => explicit,
+        None => Some(client_ts),
+    };
     let notes = json_str(&mutation.payload, "notes").unwrap_or("");
 
     sqlx::query(

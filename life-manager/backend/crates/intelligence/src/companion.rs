@@ -73,7 +73,7 @@ impl IntelligenceService {
         }
 
         // 2. At-Risk / Off-Track Goals
-        if let Ok(drifts) = self.life_ops.get_goals_pace_drift(None).await {
+        if let Ok(drifts) = self.life_ops.goals().pace_drift().await {
             for d in drifts
                 .into_iter()
                 .filter(|d| {
@@ -105,7 +105,7 @@ impl IntelligenceService {
         }
 
         // 3. Due Spaced-Repetition Reviews
-        if let Ok(reviews) = self.life_ops.list_due_spaced_reviews().await {
+        if let Ok(reviews) = self.life_ops.courses().due_reviews().await {
             for r in reviews.into_iter().take(5) {
                 nudges.push(CompanionNudge {
                     id: r.lesson.id,

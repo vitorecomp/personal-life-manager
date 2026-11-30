@@ -16,6 +16,8 @@ use hermes_domain::courses::{
 use hermes_domain::error::ApiError;
 use hermes_domain::events::SystemEvent;
 use hermes_domain::id::new_uuid_v7;
+use hermes_domain::hermes::{CreateHermesSessionRequest, SessionOrigin};
+use hermes_domain::internal::{GoalInput, InternalEvent};
 use hermes_domain::todos::{CreateTaskRequest, Task, TaskEnergyLevel, TaskStatus};
 use rusqlite::{Connection, OpenFlags};
 use rust_decimal::Decimal;
@@ -122,9 +124,7 @@ impl LifeOpsService {
         .fetch_one(&self.pool)
         .await?;
 
-        if let Some(goal_id) = course.goal_id {
-            let _ = self.recalculate_goal_rollups(goal_id).await;
-        }
+        self.emit_internal(InternalEvent::goal_inputs(course.goal_id.map(GoalInput::Goal)));
 
         self.build_course_syllabus_response(course).await
     }
@@ -221,6 +221,12 @@ impl LifeOpsService {
         .execute(&self.pool)
         .await?;
 
+        // Status, progress and the linked goal feed goal rollups (old and new goal).
+        self.emit_internal(InternalEvent::goal_inputs(
+            [GoalInput::Course(id)]
+                .into_iter()
+                .chain(existing.goal_id.map(GoalInput::Goal)),
+        ));
         let course = self.recalculate_course_rollups(id).await?;
         self.build_course_syllabus_response(course).await
     }
@@ -232,9 +238,7 @@ impl LifeOpsService {
             .execute(&self.pool)
             .await?;
 
-        if let Some(goal_id) = existing.goal_id {
-            let _ = self.recalculate_goal_rollups(goal_id).await;
-        }
+        self.emit_internal(InternalEvent::goal_inputs(existing.goal_id.map(GoalInput::Goal)));
         Ok(())
     }
 
@@ -273,6 +277,8 @@ impl LifeOpsService {
             existing.progress_pct
         };
 
+        // `logged_study_seconds` is derived from the todos domain's time sessions (the study-time
+        // worker keeps it current; recomputing it here makes course reads exact).
         let updated = sqlx::query_as::<_, Course>(
             r#"
             UPDATE courses
@@ -280,6 +286,11 @@ impl LifeOpsService {
                 completed_items = $3,
                 progress_pct = $4,
                 estimated_total_minutes = $5,
+                logged_study_seconds = (
+                    SELECT COALESCE(SUM(duration_seconds), 0)::bigint
+                    FROM time_sessions
+                    WHERE course_id = $1 AND deleted_at IS NULL AND ended_at IS NOT NULL
+                ),
                 updated_at = NOW()
             WHERE id = $1
             RETURNING *
@@ -293,11 +304,36 @@ impl LifeOpsService {
         .fetch_one(&self.pool)
         .await?;
 
-        if let Some(goal_id) = updated.goal_id {
-            let _ = self.recalculate_goal_rollups(goal_id).await;
+        if (updated.total_items, updated.completed_items, updated.progress_pct)
+            != (existing.total_items, existing.completed_items, existing.progress_pct)
+        {
+            self.emit_internal(InternalEvent::goal_inputs([GoalInput::Course(course_id)]));
         }
 
         Ok(updated)
+    }
+
+    /// `courses.logged_study_seconds` = total duration of the ended, not deleted time sessions of
+    /// each course in `course_ids` (`None`: every course). Returns the number of courses changed.
+    pub async fn recompute_study_time(&self, course_ids: Option<&[Uuid]>) -> Result<u64, ApiError> {
+        let ids: Option<Vec<Uuid>> = course_ids.map(<[Uuid]>::to_vec);
+        let res = sqlx::query(
+            "UPDATE courses c \
+             SET logged_study_seconds = s.total, updated_at = NOW() \
+             FROM ( \
+                SELECT c2.id, COALESCE(SUM(ts.duration_seconds) FILTER ( \
+                    WHERE ts.deleted_at IS NULL AND ts.ended_at IS NOT NULL), 0)::bigint AS total \
+                FROM courses c2 \
+                LEFT JOIN time_sessions ts ON ts.course_id = c2.id \
+                WHERE $1::uuid[] IS NULL OR c2.id = ANY($1) \
+                GROUP BY c2.id \
+             ) s \
+             WHERE c.id = s.id AND c.logged_study_seconds IS DISTINCT FROM s.total",
+        )
+        .bind(ids)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected())
     }
 
     async fn build_course_syllabus_response(
@@ -1030,11 +1066,14 @@ impl LifeOpsService {
     // 4. 1-Click Hermes Quiz, Lab Todo Spawner & 7d/30d/90d Spaced Review
     // =========================================================================
 
-    pub async fn create_course_quiz(
+    /// Builds a course quiz: the Hermes session it opens (with the Socratic prompt as its first
+    /// message) and the response the client gets. The session itself belongs to the intelligence
+    /// domain, which creates it (`POST /api/hermes/sessions`; see the course quiz route).
+    pub async fn prepare_course_quiz(
         &self,
         course_id: Uuid,
         req: CourseQuizRequest,
-    ) -> Result<CourseQuizResponse, ApiError> {
+    ) -> Result<(CreateHermesSessionRequest, CourseQuizResponse), ApiError> {
         let course = self.fetch_course_row(course_id).await?;
         let lesson = if let Some(lesson_id) = req.lesson_id {
             let l = self.fetch_lesson_row(lesson_id).await?;
@@ -1078,27 +1117,27 @@ impl LifeOpsService {
             }
         ]);
 
-        sqlx::query(
-            r#"
-            INSERT INTO hermes_sessions_index (
-                session_key, title, origin, profile_slug, high_level_mode,
-                last_route_context, messages_json
-            )
-            VALUES ($1, $2, 'hermes_view', 'frieren-sage', FALSE, $3, $4)
-            "#,
-        )
-        .bind(&session_key)
-        .bind(&session_title)
-        .bind(route_ctx)
-        .bind(initial_messages)
-        .execute(&self.pool)
-        .await?;
+        let session = CreateHermesSessionRequest {
+            session_key: Some(session_key.clone()),
+            title: Some(session_title),
+            origin: SessionOrigin::HermesView,
+            profile_slug: Some("frieren-sage".to_string()),
+            model: None,
+            pinned: false,
+            high_level_mode: false,
+            folder_name: None,
+            last_route_context: Some(route_ctx),
+            messages_json: Some(initial_messages),
+        };
 
-        Ok(CourseQuizResponse {
-            session_key,
-            course_id,
-            prompt_context,
-        })
+        Ok((
+            session,
+            CourseQuizResponse {
+                session_key,
+                course_id,
+                prompt_context,
+            },
+        ))
     }
 
     pub async fn list_course_quizzes(
@@ -1158,7 +1197,8 @@ impl LifeOpsService {
             return Err(ApiError::bad_request("Todo title must not be empty"));
         }
 
-        self.create_task(CreateTaskRequest {
+        // A task belongs to the todos domain: created by its owner (in-process or over HTTP).
+        self.todos().create_task(CreateTaskRequest {
             title: title.to_string(),
             quick_capture: None,
             description_md: format!("Spawned lab/exercise from course **{}**", course.title),

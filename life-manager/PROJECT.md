@@ -1,5 +1,14 @@
 # Project: HERMES // OS (Personal Life Manager)
 
+> **Historical document.** This is the original build plan, kept for reference; it is not maintained.
+> Its layout predates the move of the app into `life-manager/` (`backend/`, `apps/`, `packages/`,
+> `e2e/`, `infra-deploy/` are now `life-manager/backend/` and so on), its toolchain snapshot (Node
+> `v24.21.0`, Chrome, podman versions) describes the machine of the time, `crawlers/` and `scripts/`
+> are maintained code today rather than read-only, the web router is a hand-written pathname switch
+> (`apps/web/src/app/router.tsx`) instead of TanStack Router, and the backend now runs as per-domain
+> services behind an edge proxy (root `podman-compose.yml`, with `.mono.yml`/`.dev.yml` overlays). For the current layout and commands see
+> [`README.md`](../README.md) and [`AGENTS.md`](../AGENTS.md).
+
 ## Architecture
 
 `HERMES // OS` is a personal production daily-driver **Second Brain & Life Operations** system organized as a polyglot Rust + TypeScript monorepo:

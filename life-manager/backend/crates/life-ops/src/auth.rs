@@ -14,7 +14,6 @@ use hermes_domain::{
     error::ApiError,
     id::new_uuid_v7,
 };
-use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -40,11 +39,8 @@ pub fn verify_password_argon2id(password: &str, stored_phc: &str) -> Result<bool
         .is_ok())
 }
 
-/// Compute lowercase 64-character SHA-256 hex digest of an input string.
-pub fn sha256_hex(input: &str) -> String {
-    let digest = Sha256::digest(input.as_bytes());
-    hex::encode(digest)
-}
+pub use hermes_kit::auth::sha256_hex;
+use hermes_kit::auth::strip_bearer;
 
 /// Generate a new `plm_pat_<32_lowercase_hex>` secret, display prefix, and 64-char SHA-256 hex digest.
 pub fn generate_pat_secret() -> (String, String, String) {
@@ -67,13 +63,11 @@ pub fn generate_session_secret() -> (String, String) {
     (session_token, session_sha256)
 }
 
+/// Display prefix for a PAT: its first 16 characters (not bytes, so a non-ASCII token such as a
+/// hand-written `HERMES_BOOTSTRAP_PAT` can't split a UTF-8 sequence and panic) followed by `...`.
 fn extract_pat_prefix(raw_token: &str) -> String {
-    let trimmed = raw_token.trim();
-    if trimmed.len() >= 16 {
-        format!("{}...", &trimmed[..16])
-    } else {
-        format!("{trimmed}...")
-    }
+    let prefix: String = raw_token.trim().chars().take(16).collect();
+    format!("{prefix}...")
 }
 
 impl LifeOpsService {
@@ -365,99 +359,12 @@ impl LifeOpsService {
 
     /// Strictly verify a Bearer PAT (`plm_pat_...`) or web session token (`hermes_sess_...`).
     /// Missing, empty, malformed, unknown, expired, or revoked credentials ALWAYS return `Err(ApiError::Unauthorized)`.
+    /// (The check itself lives in `hermes_kit::auth::verify_credential`, shared with the auth middleware.)
     pub async fn verify_pat_or_session(
         &self,
         raw_credential: Option<&str>,
     ) -> Result<AuthVerifyResponse, ApiError> {
-        let Some(raw) = raw_credential else {
-            return Err(ApiError::unauthorized("Missing authentication credentials"));
-        };
-        let token = strip_bearer(raw);
-        if token.is_empty() {
-            return Err(ApiError::unauthorized("Empty authentication credentials"));
-        }
-
-        let hash = sha256_hex(token);
-
-        if token.starts_with("plm_pat_") {
-            // Must be `plm_pat_` + at least 8 hex chars
-            if token.len() < 16 {
-                return Err(ApiError::unauthorized("Malformed Personal Access Token"));
-            }
-
-            let row = sqlx::query(
-                "SELECT id, name, scopes FROM api_tokens \
-                 WHERE token_sha256 = $1 AND revoked_at IS NULL",
-            )
-            .bind(&hash)
-            .fetch_optional(&self.pool)
-            .await?;
-
-            let Some(row) = row else {
-                return Err(ApiError::unauthorized(
-                    "Invalid or revoked Personal Access Token",
-                ));
-            };
-
-            let id: Uuid = row.try_get("id")?;
-            let name: String = row.try_get("name")?;
-            let scopes: Vec<String> = row.try_get("scopes")?;
-
-            sqlx::query("UPDATE api_tokens SET last_used_at = NOW(), updated_at = NOW() WHERE id = $1")
-                .bind(id)
-                .execute(&self.pool)
-                .await?;
-
-            let latest_server_seq = self.latest_server_seq().await?;
-
-            return Ok(AuthVerifyResponse {
-                authenticated: true,
-                auth_type: "pat".to_string(),
-                token_name: Some(name),
-                scopes,
-                server_time: Utc::now(),
-                latest_server_seq,
-            });
-        }
-
-        if token.starts_with("hermes_sess_") {
-            let row = sqlx::query(
-                "SELECT s.id, u.username \
-                 FROM web_sessions s \
-                 JOIN users u ON u.id = s.user_id \
-                 WHERE s.session_token_sha256 = $1 \
-                   AND s.revoked_at IS NULL \
-                   AND s.expires_at > NOW()",
-            )
-            .bind(&hash)
-            .fetch_optional(&self.pool)
-            .await?;
-
-            let Some(row) = row else {
-                return Err(ApiError::unauthorized("Invalid, expired, or revoked session"));
-            };
-
-            let session_id: Uuid = row.try_get("id")?;
-            let username: String = row.try_get("username")?;
-
-            sqlx::query("UPDATE web_sessions SET last_used_at = NOW() WHERE id = $1")
-                .bind(session_id)
-                .execute(&self.pool)
-                .await?;
-
-            let latest_server_seq = self.latest_server_seq().await?;
-
-            return Ok(AuthVerifyResponse {
-                authenticated: true,
-                auth_type: "session".to_string(),
-                token_name: Some(username),
-                scopes: vec!["*".to_string()],
-                server_time: Utc::now(),
-                latest_server_seq,
-            });
-        }
-
-        Err(ApiError::unauthorized("Malformed authentication token"))
+        hermes_kit::auth::verify_credential(&self.pool, raw_credential).await
     }
 
     /// Generate a Desktop QR pairing payload containing `{ primary_url, fallback_url, token }` and a newly issued PAT.
@@ -513,13 +420,22 @@ impl LifeOpsService {
     }
 }
 
-fn strip_bearer(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("Bearer ") {
-        rest.trim()
-    } else if let Some(rest) = trimmed.strip_prefix("bearer ") {
-        rest.trim()
-    } else {
-        trimmed
+#[cfg(test)]
+mod tests {
+    use super::extract_pat_prefix;
+
+    #[test]
+    fn pat_prefix_is_char_boundary_safe() {
+        assert_eq!(
+            extract_pat_prefix("plm_pat_0123456789abcdef"),
+            "plm_pat_01234567..."
+        );
+        assert_eq!(extract_pat_prefix("  short  "), "short...");
+        // 15 ASCII bytes followed by a 2-byte char: byte 16 falls inside 'é', which used to panic.
+        assert_eq!(
+            extract_pat_prefix("plm_pat_abcdefgéz-tail"),
+            "plm_pat_abcdefgé..."
+        );
+        assert_eq!(extract_pat_prefix("ñññññññññññññññññññ"), "ññññññññññññññññ...");
     }
 }

@@ -1,0 +1,34 @@
+# ===========================================================================
+# Rollback: the release image as the all-in-one monolith, the way HERMES // OS ran before the split
+# into per-domain services. podman-compose merges this file over podman-compose.yml: it starts
+# hermes-server (`/app/server` without arguments: every route, /mcp, the web SPA and every background
+# job in one process, on ${PORT_PREFIX}${HERMES_SERVER_PORT:-8080}) and parks the split services and
+# the edge under the `split` profile. Same database, Redis, vault and Hermes agent.
+#
+# Switch:           ./scripts/dev.sh mono       (podman-compose -f podman-compose.yml -f podman-compose.mono.yml up -d,
+#                                                after stopping the split services and the edge)
+# Back to split:    ./scripts/dev.sh release
+# ===========================================================================
+
+x-split: &split
+  profiles: ["split"]
+
+services:
+  hermes-server:
+    profiles: !reset []
+    # The split layout builds the image through hermes-platform, which is parked here.
+    build:
+      context: ./life-manager
+      dockerfile: infra-deploy/Dockerfile
+
+  hermes-platform: *split
+  hermes-sync: *split
+  hermes-todos: *split
+  hermes-routines: *split
+  hermes-goals: *split
+  hermes-courses: *split
+  hermes-finance: *split
+  hermes-dashboards: *split
+  hermes-servers: *split
+  hermes-intelligence: *split
+  hermes-edge: *split

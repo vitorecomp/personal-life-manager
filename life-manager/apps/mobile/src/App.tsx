@@ -101,6 +101,12 @@ const DEFAULT_UPLINK_FALLBACK: MobileUplinkConfigRow = {
   updated_at: '2026-11-14T08:00:00.000Z',
 };
 
+/** What one uplink sync pass does: probe first (verify + pick the active URL), then delta sync. */
+interface SyncPlan {
+  probe: boolean;
+  fetchNudges: boolean;
+}
+
 const TAB_DATA_MAP: Record<MobileSurface, string> = {
   ROUTINES: 'routines',
   TODOS: 'todos',
@@ -116,9 +122,13 @@ export function App() {
   const [activeSurface, setActiveSurface] = useState<MobileSurface>(routeInit.initialSurface);
   const [excludedRoute, setExcludedRoute] = useState<string | null>(routeInit.excludedRoute);
   const [dayProfile, setDayProfile] = useState<DayProfile>('workday');
+  // Read by the (stable) SQLite refresh callback so a day-profile change never re-runs the mount
+  // effect, which used to rebuild the whole sql.js engine on every profile switch.
+  const dayProfileRef = useRef<DayProfile>('workday');
 
   const engineRef = useRef<MobileSqliteEngine | null>(null);
   const [dbReady, setDbReady] = useState<boolean>(false);
+  const [persistError, setPersistError] = useState<string | null>(null);
 
   // Domain state hydrated from 10-table SQLite
   const [projects, setProjects] = useState<MobileProjectRow[]>([]);
@@ -141,7 +151,10 @@ export function App() {
   const [fieldAnimIndex, setFieldAnimIndex] = useState<number>(0);
   const prevSignalRef = useRef<number>(0);
   const simulatedOfflineRef = useRef<boolean>(false);
-  const rangeSyncInFlightRef = useRef<boolean>(false);
+  // Every probe / delta sync goes through requestSync(), which runs at most one pass at a time.
+  const syncInFlightRef = useRef<boolean>(false);
+  const syncRunPromiseRef = useRef<Promise<void> | null>(null);
+  const pendingSyncPlanRef = useRef<SyncPlan | null>(null);
   const [gatewayMode, setGatewayMode] = useState<'online' | 'offline_mock'>('online');
   const [chatMessages, setChatMessages] = useState<CompanionChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
@@ -153,11 +166,16 @@ export function App() {
     simulatedOfflineRef.current = simulatedOffline;
   }, [simulatedOffline]);
 
+  useEffect(() => {
+    dayProfileRef.current = dayProfile;
+  }, [dayProfile]);
+
   const refreshStateFromSqlite = useCallback(
     (eng?: MobileSqliteEngine | null, profileOverride?: DayProfile) => {
       const target = eng ?? engineRef.current;
-      if (!target) return;
-      const activeProf = profileOverride ?? dayProfile;
+      // Never hydrate React state from an engine that has been closed or replaced.
+      if (!target || target !== engineRef.current || target.isClosed()) return;
+      const activeProf = profileOverride ?? dayProfileRef.current;
       setProjects(target.listProjects());
       setTasks(target.listTasks());
       setActiveTimer(target.getActiveTimer());
@@ -167,44 +185,100 @@ export function App() {
       setUplinkConfig(target.getUplinkConfig());
       setOutboxCount(target.getOutboxMutations().length);
     },
-    [dayProfile],
+    [],
   );
 
-  const runRangeReconciliation = useCallback(
-    async (eng?: MobileSqliteEngine | null) => {
-      const target = eng ?? engineRef.current;
-      if (!target || simulatedOfflineRef.current || rangeSyncInFlightRef.current) {
-        return;
-      }
-      const cfg = target.getUplinkConfig();
-      // CRITICAL: Make ZERO HTTP requests when PAT is unconfigured or simulated offline
-      if (cfg.encrypted_pat.trim().length === 0) {
-        return;
-      }
-
-      rangeSyncInFlightRef.current = true;
-      setIsProbingOrSyncing(true);
-      try {
-        const probeRes = await probeAndVerifyUplink(target);
+  const performSyncPass = useCallback(
+    async (eng: MobileSqliteEngine, plan: SyncPlan) => {
+      let probeRes: UplinkProbeResult | null = null;
+      if (plan.probe) {
+        probeRes = await probeAndVerifyUplink(eng);
         setLastProbeResult(probeRes);
-        if (probeRes.online && !simulatedOfflineRef.current) {
-          const syncRes = await runDeltaSync(target);
-          setLastSyncResult(syncRes);
-          const pat = target.getDecryptedPat();
-          const fetchedNudges = await fetchCompanionNudges({
-            activeUrl: syncRes.activeUrl || probeRes.activeUrl,
-            decryptedPat: pat,
-          });
-          setNudges(fetchedNudges);
-        }
-        refreshStateFromSqlite(target);
-      } finally {
-        rangeSyncInFlightRef.current = false;
-        setIsProbingOrSyncing(false);
+        refreshStateFromSqlite(eng);
+        if (!probeRes.online || simulatedOfflineRef.current) return;
+      }
+      const syncRes = await runDeltaSync(eng);
+      setLastSyncResult(syncRes);
+      refreshStateFromSqlite(eng);
+      if (plan.fetchNudges) {
+        const fetchedNudges = await fetchCompanionNudges({
+          activeUrl: syncRes.activeUrl || probeRes?.activeUrl || '',
+          decryptedPat: eng.getDecryptedPat(),
+        });
+        setNudges(fetchedNudges);
       }
     },
     [refreshStateFromSqlite],
   );
+
+  /**
+   * The single entry point for probing / delta-syncing. Passes never overlap: a request made while
+   * one is running is merged into one follow-up pass that starts when the current pass ends (so a
+   * reconciliation requested after an MCP action still observes the server state after it). Each
+   * pass uses the engine that is current when it starts. Resolves once the queue has drained.
+   */
+  const requestSync = useCallback(
+    (plan: SyncPlan): Promise<void> => {
+      const queued = pendingSyncPlanRef.current;
+      pendingSyncPlanRef.current = queued
+        ? {
+            probe: queued.probe || plan.probe,
+            fetchNudges: queued.fetchNudges || plan.fetchNudges,
+          }
+        : plan;
+      if (syncInFlightRef.current && syncRunPromiseRef.current) {
+        return syncRunPromiseRef.current;
+      }
+
+      // Publish the in-flight promise before any pass code runs, so a request made from inside the
+      // first synchronous stretch of a pass still joins this run instead of starting a second one.
+      let finishRun: () => void = () => {};
+      const run = new Promise<void>((resolve) => {
+        finishRun = resolve;
+      });
+      syncRunPromiseRef.current = run;
+      syncInFlightRef.current = true;
+      setIsProbingOrSyncing(true);
+      void (async () => {
+        try {
+          while (pendingSyncPlanRef.current) {
+            const next = pendingSyncPlanRef.current;
+            pendingSyncPlanRef.current = null;
+            const eng = engineRef.current;
+            if (!eng || eng.isClosed()) break;
+            try {
+              await performSyncPass(eng, next);
+            } catch (err) {
+              // A closed engine (app unmounted mid-sync) throws on every call; that is expected.
+              if (!eng.isClosed()) {
+                console.error('[hermes-mobile] uplink sync pass failed', err);
+              }
+            }
+          }
+        } finally {
+          pendingSyncPlanRef.current = null;
+          syncInFlightRef.current = false;
+          setIsProbingOrSyncing(false);
+          finishRun();
+        }
+      })();
+      return run;
+    },
+    [performSyncPass],
+  );
+
+  /** Automatic catch-up (launch, network back online): skipped when a sync is already running. */
+  const runRangeReconciliation = useCallback(async () => {
+    const target = engineRef.current;
+    if (!target || simulatedOfflineRef.current || syncInFlightRef.current) {
+      return;
+    }
+    // CRITICAL: Make ZERO HTTP requests when PAT is unconfigured or simulated offline
+    if (target.getUplinkConfig().encrypted_pat.trim().length === 0) {
+      return;
+    }
+    await requestSync({ probe: true, fetchNudges: true });
+  }, [requestSync]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -212,14 +286,29 @@ export function App() {
     }
   }, []);
 
+  // Opens the SQLite engine exactly once per mount: every dependency below is a stable callback.
   useEffect(() => {
     let mounted = true;
+    let ownedEngine: MobileSqliteEngine | null = null;
+    let unsubscribePersistence: (() => void) | null = null;
     let nativeListenerHandle: { remove: () => Promise<void> } | null = null;
 
     MobileSqliteEngine.create()
       .then((eng) => {
-        if (!mounted) return;
+        if (!mounted) {
+          eng.close();
+          return;
+        }
+        const previous = engineRef.current;
+        if (previous && previous !== eng) {
+          previous.close();
+        }
+        ownedEngine = eng;
         engineRef.current = eng;
+        setPersistError(eng.getPersistenceError());
+        unsubscribePersistence = eng.onPersistenceStatusChange((error) => {
+          if (mounted) setPersistError(error);
+        });
         setDbReady(true);
         refreshStateFromSqlite(eng);
 
@@ -230,14 +319,14 @@ export function App() {
           !simulatedOfflineRef.current &&
           (typeof navigator === 'undefined' || navigator.onLine !== false)
         ) {
-          void runRangeReconciliation(eng);
+          void runRangeReconciliation();
         }
 
         if (eng.getNativePlatformInfo().isNative) {
           void Network.addListener('networkStatusChange', (status) => {
             if (!mounted || !engineRef.current) return;
             if (status.connected) {
-              void runRangeReconciliation(engineRef.current);
+              void runRangeReconciliation();
             } else {
               engineRef.current.saveUplinkConfig({ uplinkStatus: 'offline' });
               refreshStateFromSqlite(engineRef.current);
@@ -253,8 +342,12 @@ export function App() {
             .catch(() => {});
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error('[hermes-mobile] could not open the local SQLite database', err);
         if (!mounted) return;
+        setPersistError(
+          `SQLITE_OPEN_FAILED // ${err instanceof Error ? err.message : String(err)}`,
+        );
         setDbReady(true);
       });
 
@@ -266,10 +359,7 @@ export function App() {
 
     const handleWindowOnline = () => {
       if (!mounted || !engineRef.current || simulatedOfflineRef.current) return;
-      const cfg = engineRef.current.getUplinkConfig();
-      if (cfg.encrypted_pat.trim().length > 0) {
-        void runRangeReconciliation(engineRef.current);
-      }
+      void runRangeReconciliation();
     };
 
     const handleWindowOffline = () => {
@@ -288,6 +378,15 @@ export function App() {
       window.removeEventListener('offline', handleWindowOffline);
       if (nativeListenerHandle) {
         void nativeListenerHandle.remove().catch(() => {});
+      }
+      unsubscribePersistence?.();
+      // Close the engine this mount opened: in-flight work still holding it can no longer persist a
+      // snapshot over whatever a later engine writes.
+      if (ownedEngine) {
+        if (engineRef.current === ownedEngine) {
+          engineRef.current = null;
+        }
+        ownedEngine.close();
       }
     };
   }, [refreshStateFromSqlite, runRangeReconciliation]);
@@ -327,6 +426,7 @@ export function App() {
   const isSyncing = isProbingOrSyncing || uplinkConfig.uplink_status === 'syncing';
 
   const handleChangeDayProfile = (nextProfile: DayProfile) => {
+    dayProfileRef.current = nextProfile;
     setDayProfile(nextProfile);
     if (engineRef.current) {
       setRoutineStacks(engineRef.current.listRoutineStacks(nextProfile));
@@ -458,45 +558,12 @@ export function App() {
     });
     refreshStateFromSqlite(eng);
 
-    setIsProbingOrSyncing(true);
-    try {
-      const probeRes = await probeAndVerifyUplink(eng);
-      setLastProbeResult(probeRes);
-      refreshStateFromSqlite(eng);
-
-      if (probeRes.online && !simulatedOffline) {
-        const syncRes = await runDeltaSync(eng);
-        setLastSyncResult(syncRes);
-        refreshStateFromSqlite(eng);
-
-        const pat = eng.getDecryptedPat();
-        const fetchedNudges = await fetchCompanionNudges({
-          activeUrl: probeRes.activeUrl,
-          decryptedPat: pat,
-        });
-        setNudges(fetchedNudges);
-      }
-    } finally {
-      setIsProbingOrSyncing(false);
-    }
+    await requestSync({ probe: true, fetchNudges: true });
   };
 
   const handleSyncNow = async () => {
-    const eng = engineRef.current;
-    if (!eng || simulatedOffline) return;
-
-    setIsProbingOrSyncing(true);
-    try {
-      const probeRes = await probeAndVerifyUplink(eng);
-      setLastProbeResult(probeRes);
-      if (probeRes.online) {
-        const syncRes = await runDeltaSync(eng);
-        setLastSyncResult(syncRes);
-      }
-      refreshStateFromSqlite(eng);
-    } finally {
-      setIsProbingOrSyncing(false);
-    }
+    if (!engineRef.current || simulatedOffline) return;
+    await requestSync({ probe: true, fetchNudges: false });
   };
 
   // =========================================================================
@@ -569,8 +636,7 @@ export function App() {
       );
 
       // Reconcile any MCP tool changes via delta sync
-      await runDeltaSync(eng);
-      refreshStateFromSqlite(eng);
+      await requestSync({ probe: false, fetchNudges: false });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Chat stream failed';
       setChatMessages((prev) =>
@@ -598,8 +664,7 @@ export function App() {
       setUndoActions((prev) =>
         prev.map((u) => (u.undoId === undoId ? { ...u, undone: true } : u)),
       );
-      await runDeltaSync(eng);
-      refreshStateFromSqlite(eng);
+      await requestSync({ probe: false, fetchNudges: false });
     }
   };
 
@@ -619,8 +684,7 @@ export function App() {
     });
     if (ok) {
       setPendingApprovals((prev) => prev.filter((a) => a.id !== approvalId));
-      await runDeltaSync(eng);
-      refreshStateFromSqlite(eng);
+      await requestSync({ probe: false, fetchNudges: false });
     }
   };
 
@@ -751,6 +815,27 @@ export function App() {
           </FuiBadge>
         </div>
       </header>
+
+      {/* Local persistence failure (e.g. localStorage quota exceeded): changes may not survive a restart */}
+      {persistError && (
+        <div
+          data-testid="mobile-persist-error-banner"
+          role="alert"
+          style={{
+            margin: '10px 12px 0 12px',
+            padding: '8px 10px',
+            backgroundColor: FUI_TOKENS.bgPanel,
+            border: `1px solid ${FUI_TOKENS.accentVermilion}`,
+            color: FUI_TOKENS.accentVermilion,
+            fontFamily: FUI_TOKENS.fontMono,
+            fontSize: '12px',
+            wordBreak: 'break-word',
+            borderRadius: '0px',
+          }}
+        >
+          [STORAGE_WRITE_FAILED // LOCAL CHANGES MAY NOT SURVIVE A RESTART] {persistError}
+        </div>
+      )}
 
       {/* Excluded Desktop Route Guard Banner (T2-F33) */}
       {excludedRoute && (
@@ -955,11 +1040,8 @@ export function App() {
               const nextOffline = !simulatedOffline;
               simulatedOfflineRef.current = nextOffline;
               setSimulatedOffline(nextOffline);
-              if (!nextOffline && engineRef.current) {
-                const cfg = engineRef.current.getUplinkConfig();
-                if (cfg.encrypted_pat.trim().length > 0) {
-                  void runRangeReconciliation(engineRef.current);
-                }
+              if (!nextOffline) {
+                void runRangeReconciliation();
               }
             }}
           />

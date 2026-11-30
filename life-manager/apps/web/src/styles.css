@@ -1,3 +1,9 @@
 @import "@hermes/ui/styles.css";
-@import "./hermes.css";
+@import "./features/hermes/hermes.css";
 @source "../../../packages/ui/src";
+
+/* /dashboard and /monitor lock the document scroll (overflow: hidden); keep the scrollbar gutter
+   reserved on every route so the shell does not shift sideways when the scrollbar comes and goes. */
+html {
+  scrollbar-gutter: stable;
+}

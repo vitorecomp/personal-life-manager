@@ -13,10 +13,9 @@ use uuid::Uuid;
 
 const TEST_DB_ADVISORY_LOCK_KEY: i64 = 8_642_001;
 
-/// Run all workspace SQLx migrations (`backend/migrations/*.sql`) on the given `PgPool`.
-pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!("../../migrations").run(pool).await
-}
+/// Run all workspace SQLx migrations (`backend/migrations/*.sql`) on the given `PgPool`
+/// (embedded by `hermes_kit::migrate`).
+pub use hermes_kit::migrate::run_migrations;
 
 pub struct TestDb {
     pub pool: PgPool,
@@ -103,6 +102,29 @@ impl TestDb {
             admin_opts,
             dropped: false,
         }
+    }
+
+    /// `DATABASE_URL` pointing at this test database.
+    pub fn database_url(&self) -> String {
+        let base = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://hermes:hermes@127.0.0.1:5432/hermes_os".to_string());
+        let (head, query) = match base.split_once('?') {
+            Some((h, q)) => (h.to_string(), Some(q.to_string())),
+            None => (base.clone(), None),
+        };
+        let prefix = head.rsplit_once('/').map(|(p, _)| p).unwrap_or(&head);
+        match query {
+            Some(q) => format!("{prefix}/{}?{q}", self.db_name),
+            None => format!("{prefix}/{}", self.db_name),
+        }
+    }
+
+    /// A small pool on this database whose connections run as `role` (a per-service role, see
+    /// `hermes_kit::db_role`).
+    pub async fn pool_as(&self, role: &str) -> PgPool {
+        hermes_kit::config::connect_pool_as(&self.database_url(), 3, Some(role))
+            .await
+            .expect("connect a role-restricted pool to the TestDb")
     }
 
     /// Explicitly closes the pool, drops the temporary database, and removes temp dirs.

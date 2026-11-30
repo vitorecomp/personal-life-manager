@@ -6,13 +6,13 @@ This folder houses standalone sub-systems, scheduled bots, recurring routines, a
 
 ## 📂 Contents
 
-- [`auto-players/`](file:///home/vitor/workspace/personal/personal-life-manager/sub-systems/auto-players): Automated game interaction bots (e.g., Space Invasion driver & scripts).
-- [`satisfatory-plan/`](file:///home/vitor/workspace/personal/personal-life-manager/sub-systems/satisfatory-plan): Satisfactory factory planning calculations and tools.
+- [`auto-players/`](auto-players/): Automated game interaction bots (e.g., Space Invasion driver & scripts).
+- [`satisfatory-plan/`](satisfatory-plan/): Satisfactory factory planning calculations and tools.
 
 ---
 
 ## ⚙️ Sub-System Responsibilities
 
-- **Periodic Ingestion**: Triggering crawlers on regular intervals (hourly, daily).
-- **Maintenance**: Database cleanup, re-indexing embeddings, and archiving stale data.
-- **Routines & Bots**: Long-running background processes and simulation agents.
+- **Routines & Bots**: Long-running background processes and simulation agents (the two tools above).
+- **Planned, not built yet**: periodic ingestion (running the crawlers on a schedule; today they are
+  run by hand) and maintenance jobs (database cleanup, re-indexing embeddings, archiving stale data).

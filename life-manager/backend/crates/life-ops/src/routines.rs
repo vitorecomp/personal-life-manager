@@ -9,6 +9,7 @@ use hermes_domain::{
     error::ApiError,
     events::SystemEvent,
     id::new_uuid_v7,
+    internal::{GoalInput, InternalEvent},
     routines::{
         CreateRoutineItemRequest, CreateRoutineRequest, DailyCheckin, DayProfile,
         HabitFrequencyType, HabitStreakSummary, IdealWeekBlock, IdealWeekCategoryVariance,
@@ -448,8 +449,7 @@ impl LifeOpsService {
             )));
         }
 
-        self.recalculate_goals_linked_to_habit(item_id, existing.goal_id)
-            .await;
+        self.recalculate_goals_linked_to_habit(item_id, existing.goal_id);
         Ok(())
     }
 
@@ -536,8 +536,7 @@ impl LifeOpsService {
             timestamp: Utc::now(),
         });
 
-        self.recalculate_goals_linked_to_habit(item.id, item.goal_id)
-            .await;
+        self.recalculate_goals_linked_to_habit(item.id, item.goal_id);
 
         Ok(log)
     }
@@ -707,22 +706,13 @@ impl LifeOpsService {
         Ok(map)
     }
 
-    async fn recalculate_goals_linked_to_habit(&self, item_id: Uuid, direct_goal_id: Option<Uuid>) {
-        if let Some(gid) = direct_goal_id {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
-        let goal_ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT goal_id FROM goal_key_results \
-             WHERE metric_type = 'linked_habit' AND linked_entity_id = $1",
-        )
-        .bind(item_id)
-        .fetch_all(&self.pool)
-        .await
-        .unwrap_or_default();
-
-        for gid in goal_ids {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
+    /// A routine item was logged or changed: goals fed by it (its own `goal_id`, `linked_habit`
+    /// key results) need their rollups recomputed by the goals service.
+    fn recalculate_goals_linked_to_habit(&self, item_id: Uuid, direct_goal_id: Option<Uuid>) {
+        self.emit_internal(InternalEvent::goal_inputs(
+            std::iter::once(GoalInput::RoutineItem(item_id))
+                .chain(direct_goal_id.map(GoalInput::Goal)),
+        ));
     }
 
     // =========================================================================

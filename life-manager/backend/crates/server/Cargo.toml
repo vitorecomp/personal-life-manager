@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 hermes-domain.workspace = true
+hermes-kit.workspace = true
 hermes-life-ops.workspace = true
 hermes-intelligence.workspace = true
 

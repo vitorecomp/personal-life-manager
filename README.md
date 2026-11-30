@@ -1,6 +1,6 @@
 # 🧠 `HERMES // OS` — Personal Life Manager (Second Brain)
 
-A personal daily-driver **Second Brain & Life Operations** system combining a multi-crate **Rust** backend (`Axum` + `SQLx` + `pgvector` + `/mcp`), a 100% client-rendered **React 19 Tactical FUI Web SPA**, an offline-first **Capacitor SQLite Mobile Companion**, Nous Research **`hermes gateway`** intelligence, and automated **Python crawlers**.
+A personal daily-driver **Second Brain & Life Operations** system combining a multi-crate **Rust** backend (`Axum` + `SQLx` + `pgvector` + `/mcp`), a 100% client-rendered **React 19 Tactical FUI Web SPA**, an offline-first **Capacitor SQLite Mobile Companion**, Nous Research **`hermes gateway`** intelligence, and **Python crawlers** you run by hand.
 
 ---
 
@@ -14,10 +14,12 @@ flowchart TD
         UI["packages/ui & packages/api-client\nREF-02 0px FUI + OpenAPI 3.1 SDK"]
     end
 
-    subgraph Backend["2. Unified Rust Core (backend/ :8080)"]
-        SRV["hermes-server (Axum)\nREST + SSE + Static SPA Hosting"]
-        MCP["hermes-intelligence (/mcp)\n7-Domain rmcp Server & Knights Runner"]
-        OPS["hermes-life-ops & hermes-domain\nTodos, Routines, Goals, Courses, Finance, Sync"]
+    EDGE["hermes-edge (Caddy, :8080)\nthe only LAN port: routes by path, streams SSE,\n404 for /internal/* and /healthz"]
+
+    subgraph Backend["2. Rust services (life-manager/backend/, one server binary, 127.0.0.1:8101-8110)"]
+        PLAT["hermes-platform\nauth, SSE event stream, health,\nOpenAPI, static SPA"]
+        DOM["hermes-sync, -todos, -routines, -goals,\n-courses, -finance, -dashboards, -servers\n(one per Life Ops domain)"]
+        INT["hermes-intelligence\nHermes chat, /mcp, knights,\nvault watcher, companion"]
     end
 
     subgraph AI["3. AI Gateway"]
@@ -25,8 +27,8 @@ flowchart TD
     end
 
     subgraph Storage["4. Persistence & Private Vault"]
-        PG[("PostgreSQL 16 + pgvector\n(:5432)")]
-        RD[("Redis 7\n(:6379)")]
+        PG[("PostgreSQL 16 + pgvector (:5432)\none database, one role per service\n(svc_name writes only its own tables)")]
+        RD[("Redis 7 (:6379)\ncache + event bus")]
         DATA[("data/ (gitignored)\nsecond-brain/ | knowledge-data/ | database/")]
     end
 
@@ -37,17 +39,27 @@ flowchart TD
 
     UI --> WEB
     UI --> MOB
-    WEB <--> SRV
-    MOB <--> SRV
-    SRV --> OPS
-    SRV --> MCP
-    MCP <--> HG
-    OPS <--> PG
-    OPS <--> RD
-    OPS <--> DATA
+    WEB <--> EDGE
+    MOB <--> EDGE
+    EDGE --> PLAT
+    EDGE --> DOM
+    EDGE --> INT
+    INT -- "/internal/* (service token)" --> DOM
+    INT <--> HG
+    PLAT <--> PG
+    DOM <--> PG
+    INT <--> PG
+    DOM -- "publish events" --> RD
+    INT -- "publish events" --> RD
+    RD -- "SSE fan-in" --> PLAT
+    DOM -- "routines: vault (rw)\ncourses: crawler data (ro)" --> DATA
+    INT -- "vault (rw)" --> DATA
     CR --> DATA
     SC --> DATA
 ```
+
+The same binary also runs every domain in one process (`server` without arguments, the
+`hermes-server` container): that monolith is what dev mode, the e2e suite and the rollback use.
 
 ---
 
@@ -55,17 +67,17 @@ flowchart TD
 
 | Module | Description | Quick Link |
 | :--- | :--- | :--- |
-| **`life-manager/backend/`** | Multi-crate Rust 2024 workspace (`domain`, `life-ops`, `intelligence`, `server`) serving `/api/*`, `/mcp`, and `apps/web/dist`. | [Contributor Guide](./AGENTS.md) |
+| **`life-manager/backend/`** | Multi-crate Rust 2024 workspace (`domain`, `kit`, `life-ops`, `intelligence`, `server`) serving `/api/*`, `/mcp`, and `life-manager/apps/web/dist`. One `server` binary, run as 10 per-domain services behind the edge or as one monolith. | [Contributor Guide](./AGENTS.md) |
 | **`life-manager/packages/`** | `@hermes/ui` (`REF-02` `0px` Tactical FUI components, HUD loaders, charts, pixel-art sprites) & `@hermes/api-client` (OpenAPI 3.1 SDK). | [Architecture Spec](./life-manager/systems-requirements/01-architecture-and-tech-stack.md) |
-| **`life-manager/apps/web/`** | 100% client-rendered Vite + React 19 Web SPA across Modules `03`–`11` (`/dashboard`, `/monitor`, `/hermes`, `/agents`, `/todos`, `/routines`, `/goals`, `/courses`, `/finance`). | [System Specs](./life-manager/systems-requirements/README.md) |
+| **`life-manager/apps/web/`** | 100% client-rendered Vite + React 19 Web SPA across Modules `03`–`11` (`/dashboard`, `/monitor`, `/hermes`, `/agents`, `/todos`, `/routines`, `/goals`, `/courses`, `/finance`, `/finance/retirement`, `/finance/stock-cycle`). | [System Specs](./life-manager/systems-requirements/README.md) |
 | **`life-manager/apps/mobile/`** | Capacitor + Vite React CSR offline-first mobile companion scoped strictly to `ROUTINES`, `TODOS`, `COMPANION`, and `UPLINK_CONFIG`. | [Companion Spec](./life-manager/systems-requirements/02-companion-app.md) |
-| **`crawlers/`** | Python ingestion tools (`youtube-lists`, `youtube-ai`, `youtube-clean`) and standardized crawler templates. | [Explore Crawlers](./crawlers/README.md) |
-| **`life-manager/infra-deploy/`** | Multi-stage `Dockerfile` (built by podman), Podman Compose manifests (`pgvector:pg16`, `redis:7-alpine`, `hermes-server`), and `initdb/`. | [View Deploy Specs](./life-manager/infra-deploy/README.md) |
-| **`scripts/`** | Automation helpers for Obsidian vault sync (`download_brain.sh`), Dropbox rclone sync (`sync_dropbox.sh`), and git secret hooks. | [Explore Scripts](./scripts/README.md) |
+| **`crawlers/`** | Python ingestion tools (`youtube-lists`, `youtube-ai`, `youtube-clean`), run by hand, and a template for future crawlers. | [Explore Crawlers](./crawlers/README.md) |
+| **`life-manager/infra-deploy/`** | The server images, built by podman: multi-stage release `Dockerfile` and dev `Dockerfile.dev` (Rust + watchexec), the edge `Caddyfile` (generated from the backend's topology), plus `initdb/`. The stack itself is the root `podman-compose.yml` (plus `podman-compose.mono.yml` for the monolith rollback and `podman-compose.dev.yml` for dev mode). | [View Deploy Specs](./life-manager/infra-deploy/README.md) |
+| **`scripts/`** | Helpers for Obsidian vault sync (`download_brain.sh`), Dropbox rclone sync (`sync_dropbox.sh`), dev mode and layout switching (`dev.sh`), SilverBullet libraries (`silverbullet-libs.sh`), and git secret hooks. | [Explore Scripts](./scripts/README.md) |
 | **`sub-systems/`** | Standalone sub-systems, automated bots, and simulation tools (`auto-players`, `satisfatory-plan`). | [Explore Sub-Systems](./sub-systems/README.md) |
 | **`documentation/`** | Conceptual architecture overview and Second Brain CODE methodology notes. | [View Docs](./documentation/README.md) |
 | **`hermes`** / **`silverbullet`** *(services)* | Hermes Agent (Nous Research) gateway on `:8642` over the vault, and the SilverBullet web editor over the same vault on `127.0.0.1:3010`. Official images, not code in this repo. | [Hermes & SilverBullet](#hermes-agent--silverbullet) |
-| **`data/`** *(gitignored)* | Zero-tracked local storage: `second-brain/` (Obsidian vault), `knowledge-data/` (crawler Markdown, Dropbox only), and `database/` (crawler SQLite, Hermes Agent state in `hermes-mds/`). | Synced via `./scripts/download_brain.sh` and `./scripts/sync_dropbox.sh` |
+| **`data/`** *(gitignored)* | Zero-tracked local storage: `second-brain/` (Obsidian vault), `knowledge-data/` (crawler Markdown, Dropbox only), and `database/` (crawler SQLite, Hermes Agent state in `hermes-mds/`). | Synced via `./scripts/download_brain.sh` and `./scripts/sync_dropbox.sh push` / `pull` |
 
 ---
 
@@ -73,57 +85,124 @@ flowchart TD
 
 ### Option A — Unified Container Stack (`Podman`)
 ```bash
-# 1. Optional: copy environment overrides and sync your Obsidian Second Brain vault
+# 1. Create .env (required: the hermes service reads it whole) and sync your Obsidian Second Brain vault
 cp .env.example .env
 ./scripts/download_brain.sh
 
-# 2. Launch PostgreSQL 16 (pgvector), Redis 7, and unified hermes-server (:8080)
+# 2. Launch everything: PostgreSQL 16 (pgvector), Redis 7, the 10 hermes-<service> containers
+#    behind hermes-edge (:8080), the Hermes Agent and SilverBullet (with its one-shot silverbullet-libs helper)
 podman-compose up -d
 podman-compose ps
 ```
-Open **`http://localhost:8080`** for the Web SPA & REST/MCP server (`http://localhost:8080/api/health`).
+Open **`http://localhost:8080`** for the Web SPA & REST/MCP server (`http://localhost:8080/api/health`;
+`/api/health/services` lists the health of every service). The Hermes Agent needs a model key in
+`.env` (`GEMINI_API_KEY`, see below).
+
+`hermes-edge` (Caddy) is the only container listening on all interfaces (host network), so the phone
+companion can reach it over the LAN. It routes each path to its service; the services
+(`hermes-platform`, `hermes-sync`, `hermes-todos`, `hermes-routines`, `hermes-goals`, `hermes-courses`,
+`hermes-finance`, `hermes-dashboards`, `hermes-servers`, `hermes-intelligence`) listen on
+`127.0.0.1:8101`–`8110`, and PostgreSQL and Redis are published on `127.0.0.1` only. Follow one
+service with `podman-compose logs -f hermes-<service>` (e.g. `hermes-intelligence`). The images of
+`hermes-edge`, `hermes`, `silverbullet` and the curl helper are pinned by digest; the comments in
+`podman-compose.yml` say how to update them.
+
+The stack can also run as one process. `./scripts/dev.sh mono` switches to the all-in-one monolith
+(`hermes-server`, the same release image, through `podman-compose.mono.yml`) and
+`./scripts/dev.sh release` switches back. Each switch first removes the containers the target layout
+doesn't define, which podman-compose 1.6's `--remove-orphans` can't do. A plain `podman-compose up -d`
+while the monolith still runs leaves it holding port 8080, so use `./scripts/dev.sh release` there.
+A database migrated by a newer image (this one applies `0004` and `0005`) makes older images refuse to
+start, so roll back with `./scripts/dev.sh mono` on the same image rather than an older one. Never run
+`podman-compose -p <other name> down` on these files: the fixed container names (`hermes`,
+`silverbullet`, ...) make it remove the real containers.
+
+The containers use `restart: unless-stopped`, but after a reboot rootless podman only restarts them
+if its restart service is enabled (once per user):
+```bash
+systemctl --user enable --now podman-restart.service
+```
+
+To run the stack next to something already using these ports, set `PORT_PREFIX=1` in `.env` and run
+`podman-compose up -d --force-recreate`. That digit goes in front of every host port in
+`podman-compose.yml`: `8080` → `18080`, `5432` → `15432`, `6379` → `16379`, `8101`–`8110` →
+`18101`–`18110`, `8642` → `18642`, `9119` → `19119`, `3010` → `13010` (and the dev web server `5173` →
+`15173`). Use 1–5, since ports stop at 65535. It is also put in front of `POSTGRES_PORT`, `REDIS_PORT`
+and `HERMES_SERVER_PORT` overrides, so keep those to 4 digits. It only applies to the compose stack: a
+monolith started with `cargo run` still uses the `DATABASE_URL`/`REDIS_URL` from `.env`, the Vite
+proxy still defaults to `:8080` and the e2e suite ignores it.
+
+#### Dev mode (hot reload in containers)
+```bash
+./scripts/dev.sh          # podman-compose -f podman-compose.yml -f podman-compose.dev.yml up -d
+./scripts/dev.sh logs     # follow hermes-server and web
+./scripts/dev.sh release  # back to the release split stack
+```
+`podman-compose.dev.yml` runs the monolith instead of the split services (they and the edge are
+parked under the `split` profile, so the web port, the knight scheduler and the server prober never
+run twice) and adds a Vite server:
+- **`hermes-server`** runs from `life-manager/backend` (dev image `life-manager/infra-deploy/Dockerfile.dev`)
+  under watchexec: every saved change in `crates/`, `migrations/` or the Cargo files rebuilds and
+  restarts it. The first start compiles the whole workspace (about two minutes); later rebuilds take
+  seconds. Adding a migration also triggers a rebuild (`crates/kit/build.rs`).
+- **`web`** is the Vite dev server with HMR on `http://localhost:5173` (`15173` with `PORT_PREFIX=1`),
+  proxying `/api` and `/mcp` to hermes-server. Edits in `life-manager/apps/web` and
+  `life-manager/packages/*` show up without a reload. Files that also export non-component constants
+  (`app/shell/AppShell.tsx`, `app/router.tsx`, `app/App.tsx`) cause a full page reload instead.
+
+Postgres, Redis, hermes and silverbullet keep running across the switch. Any other `./scripts/dev.sh`
+argument is passed to podman-compose with both files (`./scripts/dev.sh ps`, `./scripts/dev.sh restart web`).
 
 ### Option B — Local Development (`Cargo` + `Vite HMR` + `Podman DB/Redis`)
 ```bash
 # 1. Start PostgreSQL 16 (pgvector) and Redis 7 containers
 podman-compose up -d postgres redis
 
-# 2. Install TypeScript workspace dependencies
-corepack pnpm@10.34.7 install
+# 2. Install the toolchain (node 24, pnpm@10.34.7, rust stable from life-manager/mise.toml)
+#    and the TypeScript workspace dependencies
+cd life-manager
+mise install
+pnpm install
 
-# 3. Start Rust backend (:8080) and Vite Web SPA HMR dev server (:5173)
+# 3. Start the Rust backend as the monolith (:8080) and the Vite Web SPA HMR dev server (:5173), each in its own terminal
 (cd backend && cargo run --bin server)
-corepack pnpm@10.34.7 --filter @hermes/web dev
+pnpm --filter @hermes/web dev
 ```
-Open **`http://localhost:5173`** during active UI development (proxies `/api` and `/mcp` to `http://127.0.0.1:8080`).
+Open **`http://localhost:5173`** during active UI development (proxies `/api` and `/mcp` to
+`HERMES_API_PROXY_TARGET`, default `http://127.0.0.1:8080`). Without mise, use `corepack pnpm@10.34.7`
+on Node ≤ 24 (newer Node ships no corepack) or `npx -y pnpm@10.34.7`. The backend reads the
+repository-root `.env`, and relative paths in it are resolved from the repository root. With
+`PORT_PREFIX` set, add the prefix to `DATABASE_URL` and `REDIS_URL` in `.env` by hand.
 
 ### Hermes Agent & SilverBullet
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research runs as the `hermes`
 service, using the official image. It reads and writes the vault in `data/second-brain/` (mounted at
 `/vault`) and can read the crawler notes in `data/knowledge-data/` (mounted read-only at `/knowledge`).
 Its own state (config, memory, sessions, skills) lives in `data/database/hermes-mds/` and goes to
-Dropbox with `./scripts/sync_dropbox.sh`. The model is Gemini, using `GEMINI_API_KEY` from `.env`;
-the key is passed as an environment variable and never stored in `hermes-mds/`.
+Dropbox with `./scripts/sync_dropbox.sh push`. The model is Gemini, using `GEMINI_API_KEY` from `.env`;
+the key is passed as an environment variable and never stored in `hermes-mds/`. The container reads
+`.env` when it is created, so recreate it after editing `.env`.
 
 ```bash
 podman-compose up -d hermes                               # start it
-podman exec -it hermes hermes       # chat in the terminal
+podman exec -it hermes hermes                             # chat in the terminal
+podman-compose up -d --force-recreate hermes              # after editing .env
 podman-compose stop hermes                                # stop it before syncing Dropbox
 git -C data/second-brain diff                             # review its edits before committing
 ```
 
 To chat from Telegram, create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`), get your
 numeric user ID from [@userinfobot](https://t.me/userinfobot), set `TELEGRAM_BOT_TOKEN` and
-`TELEGRAM_ALLOWED_USERS` in `.env` and restart with `podman-compose up -d hermes`. It uses polling,
+`TELEGRAM_ALLOWED_USERS` in `.env` and run `podman-compose up -d --force-recreate hermes`. It uses polling,
 so no port has to be opened.
 
 To let it manage Notion, create an internal integration at
 [notion.so/my-integrations](https://notion.so/my-integrations), set `NOTION_API_KEY` in `.env`,
 share the pages or databases it may use with the integration (page menu → **Connect to**) and
-restart with `podman-compose up -d hermes`.
+run `podman-compose up -d --force-recreate hermes`.
 
-The dashboard is at [http://localhost:9119](http://localhost:9119) (this machine only). The model
-is set in `data/database/hermes-mds/config.yaml`.
+The dashboard is at [http://localhost:9119](http://localhost:9119) (`19119` with `PORT_PREFIX=1`;
+this machine only). The model is set in `data/database/hermes-mds/config.yaml`.
 
 #### SilverBullet: the vault in the browser
 The `silverbullet` service runs [SilverBullet](https://silverbullet.md), a web Markdown editor, over
@@ -138,11 +217,62 @@ On start, the one-shot `silverbullet-libs` service runs `scripts/silverbullet-li
 the pinned libraries (Mermaid, LaTeX Math, Silversearch, PDF Viewer, Markdown Prettify, Excalidraw)
 and the TreeView plug into the vault's `Library/` when they are missing. To update one,
 bump its URL in the script and delete its page in `Library/` (or update it from SilverBullet's
-Library Manager). The vault's `.gitignore` versions `Library/` whole, so a fresh clone works offline.
+Library Manager). The vault's `.gitignore` lets only Markdown into git, so the library pages are
+versioned but their `.plug.js` and other files go to Dropbox: on a new machine run
+`./scripts/sync_dropbox.sh pull` (or delete the library pages so they are installed again).
 
-Open [http://localhost:3010](http://localhost:3010). It is bound to localhost only; to reach it from
-another machine, use an SSH tunnel (`ssh -N -L 3010:localhost:3010 <host>`). For the full Obsidian
-app, install it on each computer and open the vault (or a clone of its repository) directly.
+Open [http://localhost:3010](http://localhost:3010) (`13010` with `PORT_PREFIX=1`). It is bound to
+localhost only; to reach it from another machine, use an SSH tunnel
+(`ssh -N -L 3010:localhost:3010 <host>`, or `ssh -N -L 3010:localhost:13010 <host>` with the prefix).
+For the full Obsidian app, install it on each computer and open the vault (or a clone of its
+repository) directly.
+
+---
+
+## 🔒 Security Model
+
+The system is meant for a home Wi-Fi network you control: devices on the LAN are trusted.
+
+- **No login on the LAN.** The server asks for no login by default (`REQUIRE_WEB_LOGIN=false`),
+  and the phone companion syncs over the LAN. Set `REQUIRE_WEB_LOGIN=true` to require the operator
+  login and personal access tokens (`plm_pat_...`).
+- **One port on the LAN.** In the split stack only `hermes-edge` listens on the network; the services,
+  PostgreSQL and Redis listen on `127.0.0.1`. The edge answers `/internal/*` (service-to-service calls)
+  and `/healthz` (container health checks) with 404.
+- **Websites open in your browser are refused.** Every route (`/api/*`, `/mcp`, the SPA) checks, in
+  every service (the edge passes these headers through):
+  - **the `Host` header** (DNS rebinding): IP addresses, `localhost`, single-label names,
+    `.local`/`.lan`/`.home`/`.internal`/`.home.arpa`/`.localhost` names, the host of
+    `PUBLIC_BASE_URL` and the names in `ALLOWED_HOSTS` are answered; anything else gets a 403 that
+    points to `ALLOWED_HOSTS`. Add the dotted names you reach the server by (a Tailscale `*.ts.net`
+    name, a DynDNS name) there; `.example.com` also allows its subdomains.
+  - **cross-site requests** (`Sec-Fetch-Site` / `Origin`): same-origin requests, allowlisted origins
+    and native clients that send no `Origin` (the phone app, curl, Hermes on `/mcp`) pass; requests
+    from other sites get a 403. Plain links and bookmarks to the server still open.
+  - **CORS**: only the companion's origins (`capacitor://localhost`, `http(s)://localhost`, and its
+    dev/preview servers on `http://localhost` and `http://127.0.0.1` ports `5174` and `4174`) plus
+    `CORS_ALLOWED_ORIGINS`. To open the companion dev server from another device, add its origin
+    (e.g. `http://192.168.1.10:5174`) to `CORS_ALLOWED_ORIGINS`.
+- **AI write approvals.** `/mcp` tools run under three tiers (`READ`, `IMMEDIATE_UNDO`,
+  `REQUIRE_APPROVAL`). A caller's `tools_policy` can only make a tier stricter, never looser. Knights
+  set to `AUTO` still need approval for finance writes and for creating or configuring `command`/`sql`
+  widgets. The intelligence service applies the tiers, then hands the tool to the service that owns
+  its domain.
+- **Each service writes only its own tables.** All services share one PostgreSQL database, but each
+  runs as its own role (`svc_<name>`, migration `0005_service_roles.sql`) that may write only the
+  tables it owns; other domains' data is changed through the owning service. Services call each other
+  on `/internal/*` with a service token (`plm_svc_...`, from `HERMES_INTERNAL_TOKEN` or generated into
+  the database), which is the only credential those endpoints accept.
+- **Known limits.** The tiers only bind an agent that is confined to MCP. Hermes runs on the host
+  network with a terminal and the REST API needs no login on the LAN, so a prompt-injected Hermes
+  could call the REST API directly (approve pending actions, add command widgets). It also receives
+  the whole `.env`, database password included, so the database roles don't confine it either. Token
+  scopes are stored but not enforced.
+
+`podman-compose.yml` passes `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `PUBLIC_BASE_URL` and
+`REQUIRE_WEB_LOGIN` from `.env` to every server container; after changing them run
+`./scripts/dev.sh release` (or `./scripts/dev.sh mono`), which recreates the containers whose
+settings changed.
 
 ---
 

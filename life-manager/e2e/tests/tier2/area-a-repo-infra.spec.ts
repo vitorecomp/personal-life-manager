@@ -132,7 +132,12 @@ test.describe('Area A Tier 2 — Repository, Gitignore, Config & Migration Bound
         path.join('crawlers', 'youtube-ai', 'migrations'),
       );
 
-      const listsFiles = fs.readdirSync(listsMigDir).sort();
+      // Crawler runs leave a __pycache__/ folder next to the migrations: list files only.
+      const listsFiles = fs
+        .readdirSync(listsMigDir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => e.name)
+        .sort();
       for (let i = 1; i <= 8; i += 1) {
         const prefix = String(i).padStart(4, '0') + '_';
         expect(
@@ -141,7 +146,11 @@ test.describe('Area A Tier 2 — Repository, Gitignore, Config & Migration Bound
         ).toBe(true);
       }
 
-      const aiFiles = fs.readdirSync(aiMigDir).sort();
+      const aiFiles = fs
+        .readdirSync(aiMigDir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => e.name)
+        .sort();
       for (let i = 1; i <= 4; i += 1) {
         const prefix = String(i).padStart(4, '0') + '_';
         expect(
@@ -313,7 +322,11 @@ test.describe('Area A Tier 2 — Repository, Gitignore, Config & Migration Bound
           .map((l) => l.trim())
           .filter((l) => l.length > 0 && !l.startsWith('#'));
 
-        expect(activeLines.length).toBeGreaterThan(5);
+        // infra-deploy/.env.example is only a pointer to the root .env.example (the stack has one
+        // definition, the root podman-compose.yml), so only the root file must carry settings.
+        if (rel === '.env.example') {
+          expect(activeLines.length).toBeGreaterThan(5);
+        }
         for (const line of activeLines) {
           expect(
             line,
@@ -337,7 +350,6 @@ test.describe('Area A Tier 2 — Repository, Gitignore, Config & Migration Bound
         'documentation/methodology.md',
         'podman-compose.yml',
         'infra-deploy/README.md',
-        'infra-deploy/podman-compose.yml',
       ];
 
       for (const rel of filesToCheck) {

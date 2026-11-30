@@ -15,6 +15,7 @@ use hermes_domain::finance::{
     UpsertMonthlyInvestmentPlanRequest, WaffleTile,
 };
 use hermes_domain::id::new_uuid_v7;
+use hermes_domain::internal::{GoalInput, InternalEvent};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 use uuid::Uuid;
@@ -131,7 +132,7 @@ impl LifeOpsService {
         .await?;
 
         self.check_and_emit_price_alert(&asset);
-        self.recalculate_linked_finance_goals().await;
+        self.recalculate_linked_finance_goals();
 
         Ok(asset)
     }
@@ -219,7 +220,7 @@ impl LifeOpsService {
         .await?;
 
         self.check_and_emit_price_alert(&updated);
-        self.recalculate_linked_finance_goals().await;
+        self.recalculate_linked_finance_goals();
 
         Ok(updated)
     }
@@ -291,7 +292,7 @@ impl LifeOpsService {
         if res.rows_affected() == 0 {
             return Err(ApiError::not_found(format!("Portfolio asset {id} not found")));
         }
-        self.recalculate_linked_finance_goals().await;
+        self.recalculate_linked_finance_goals();
         Ok(())
     }
 
@@ -326,17 +327,10 @@ impl LifeOpsService {
         }
     }
 
-    async fn recalculate_linked_finance_goals(&self) {
-        if let Ok(goal_ids) = sqlx::query_scalar::<_, Uuid>(
-            "SELECT DISTINCT goal_id FROM goal_key_results WHERE metric_type = 'linked_finance'",
-        )
-        .fetch_all(&self.pool)
-        .await
-        {
-            for gid in goal_ids {
-                let _ = self.recalculate_goal_rollups(gid).await;
-            }
-        }
+    /// Portfolio values changed: goals with `linked_finance` key results need their rollups
+    /// recomputed by the goals service.
+    fn recalculate_linked_finance_goals(&self) {
+        self.emit_internal(InternalEvent::goal_inputs([GoalInput::Finance]));
     }
 
     // =========================================================================
@@ -528,7 +522,7 @@ impl LifeOpsService {
             self.check_and_emit_price_alert(asset);
         }
 
-        self.recalculate_linked_finance_goals().await;
+        self.recalculate_linked_finance_goals();
 
         Ok(QuoteRefreshResponse {
             refreshed_count,

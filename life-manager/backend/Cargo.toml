@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/domain",
+    "crates/kit",
     "crates/life-ops",
     "crates/intelligence",
     "crates/server",
@@ -16,6 +17,7 @@ license = "MIT"
 [workspace.dependencies]
 # Internal workspace crates
 hermes-domain = { path = "crates/domain" }
+hermes-kit = { path = "crates/kit" }
 hermes-life-ops = { path = "crates/life-ops" }
 hermes-intelligence = { path = "crates/intelligence" }
 

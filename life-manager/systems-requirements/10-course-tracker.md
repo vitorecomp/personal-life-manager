@@ -2,7 +2,7 @@
 
 > **Status**: Locked v1.0
 > **Platforms**: Web SPA Only (Excluded from Companion App)
-> **Existing Repo Context**: Connects directly with `crawlers/youtube-lists` (`data/database/youtube-lists.sqlite`) & `crawlers/youtube-ai` (`data/knowledge-data/lists/youtube/`) plus Obsidian notes in `data/second-brain/`.
+> **Existing Repo Context**: Connects directly with `crawlers/youtube-lists` (`data/database/youtube-lists.sqlite`) & `crawlers/youtube-ai` (`data/knowledge-data/youtube/`) plus Obsidian notes in `data/second-brain/`.
 
 ---
 
@@ -57,5 +57,5 @@ Buying courses and saving YouTube playlists is easy; **finishing them and retain
 ## 4. Locked Decisions
 
 - **Unified Learning Scope**: Tracks **Online Courses + YouTube Playlists + Technical Books + Certifications** in one unified pipeline.
-- **Direct YouTube Crawler Integration**: Connects read-only to `data/database/youtube-lists.sqlite` & `data/knowledge-data/lists/youtube/` so crawled playlists can be promoted into tracked Courses with lessons and `youtube-ai` summaries pre-attached.
+- **Direct YouTube Crawler Integration**: Connects read-only to `data/database/youtube-lists.sqlite` & `data/knowledge-data/youtube/` so crawled playlists can be promoted into tracked Courses with lessons and `youtube-ai` summaries pre-attached.
 - **Active Recall via Hermes**: Includes a 1-click **"Quiz Me in Hermes"** button per module/course in v1 (opening a `hermes gateway` quiz session scoped to that course's notes).

@@ -3,7 +3,7 @@ use std::time::Duration;
 use chrono::Utc;
 use hermes_domain::{
     ApiError, ApprovalStatus, ChatStreamRequest, ChatToolCallDirective, HermesChatMessage,
-    HermesSession, HermesStreamEvent, TaskListFilter, ThinkingOrbState, VaultNoteListQuery,
+    HermesSession, HermesStreamEvent, ThinkingOrbState, VaultNoteListQuery,
     new_uuid_v7,
 };
 use uuid::Uuid;
@@ -177,7 +177,7 @@ impl IntelligenceService {
                 "@goals" => {
                     if !resolved_mentions.contains(&"@goals".to_string()) {
                         resolved_mentions.push("@goals".to_string());
-                        if let Ok(goals) = self.life_ops.list_goals(None, None, None).await {
+                        if let Ok(goals) = self.life_ops.goals().list_goals().await {
                             let summary: Vec<String> = goals
                                 .iter()
                                 .take(5)
@@ -203,7 +203,7 @@ impl IntelligenceService {
                 "@todos" | "@tasks" => {
                     if !resolved_mentions.contains(&"@todos".to_string()) {
                         resolved_mentions.push("@todos".to_string());
-                        if let Ok(tasks) = self.life_ops.list_tasks(TaskListFilter::default()).await
+                        if let Ok(tasks) = self.life_ops.todos().list_tasks().await
                         {
                             let open_tasks: Vec<String> = tasks
                                 .iter()
@@ -213,7 +213,7 @@ impl IntelligenceService {
                                 .collect();
                             let active_timer = self
                                 .life_ops
-                                .get_active_timer()
+                                .todos().get_active_timer()
                                 .await
                                 .ok()
                                 .and_then(|r| r.session)
@@ -235,7 +235,7 @@ impl IntelligenceService {
                 "@finance" | "@portfolio" => {
                     if !resolved_mentions.contains(&"@finance".to_string()) {
                         resolved_mentions.push("@finance".to_string());
-                        if let Ok(alloc) = self.life_ops.get_portfolio_allocation(None, None).await {
+                        if let Ok(alloc) = self.life_ops.finance().allocation().await {
                             let buy_recs: Vec<String> = alloc
                                 .recommendations
                                 .iter()
@@ -267,8 +267,8 @@ impl IntelligenceService {
                 "@routines" => {
                     if !resolved_mentions.contains(&"@routines".to_string()) {
                         resolved_mentions.push("@routines".to_string());
-                        if let Ok(routines) = self.life_ops.list_routines(None, None).await {
-                            let analytics = self.life_ops.get_routines_analytics().await.ok();
+                        if let Ok(routines) = self.life_ops.routines().list_routines().await {
+                            let analytics = self.life_ops.routines().analytics().await.ok();
                             let adherence = analytics
                                 .map(|a| format!("{:.1}% consistency", a.consistency_score_pct))
                                 .unwrap_or_else(|| "n/a".to_string());
@@ -283,10 +283,10 @@ impl IntelligenceService {
                 "@courses" | "@youtube" => {
                     if !resolved_mentions.contains(&"@courses".to_string()) {
                         resolved_mentions.push("@courses".to_string());
-                        if let Ok(courses) = self.life_ops.list_courses(None, None, None).await {
+                        if let Ok(courses) = self.life_ops.courses().list_courses().await {
                             let due_reviews = self
                                 .life_ops
-                                .list_due_spaced_reviews()
+                                .courses().due_reviews()
                                 .await
                                 .unwrap_or_default();
                             let course_titles: Vec<String> = courses
@@ -310,7 +310,7 @@ impl IntelligenceService {
                 "@servers" => {
                     if !resolved_mentions.contains(&"@servers".to_string()) {
                         resolved_mentions.push("@servers".to_string());
-                        if let Ok(summary) = self.life_ops.get_servers_summary().await {
+                        if let Ok(summary) = self.life_ops.servers().summary().await {
                             context_blocks.push(format!(
                                 "[SERVERS CONTEXT]: total={}, online={}, degraded={}, offline={}",
                                 summary.total, summary.online, summary.degraded, summary.offline
@@ -441,11 +441,16 @@ impl IntelligenceService {
         let gateway_status = self.check_gateway_health().await;
 
         if gateway_status == "online" {
-            if let Ok(events) = self
+            match self
                 .stream_chat_via_online_gateway(&session, &req, &resolved_ctx, route_ctx.clone())
                 .await
             {
-                return Ok(events);
+                Ok(events) => return Ok(events),
+                Err(err) => tracing::warn!(
+                    session_key = %session.session_key,
+                    error = %err,
+                    "Hermes gateway chat request failed; falling back to offline_mock reply"
+                ),
             }
         }
 

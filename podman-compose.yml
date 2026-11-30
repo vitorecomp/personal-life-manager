@@ -1,5 +1,116 @@
 name: hermes-os
 
+# ===========================================================================
+# PORT_PREFIX: one digit put in front of every port this stack opens on the host, so a second copy
+# (or another project using the same ports) can run beside it. Set it in .env (a compose file can't
+# define variables itself; podman-compose reads .env when it parses this file):
+#   PORT_PREFIX=1  ->  8080 -> 18080 (edge: web app, API, /mcp)   5432 -> 15432 (postgres)
+#                      6379 -> 16379 (redis)   8101-8110 -> 18101-18110 (services, 127.0.0.1 only)
+#                      8642 -> 18642 (Hermes API)   9119 -> 19119 (Hermes dashboard)
+#                      3010 -> 13010 (SilverBullet)
+# Unset or empty keeps the plain ports. Only 1-5 work: ports stop at 65535.
+# Ports inside the bridged containers (5432, 6379, 3000) stay the same; only the host side moves.
+#
+# HERMES_DATA_DIR: the data/ folder mounted into the containers (default ./data), so a second copy
+# of the stack (a smoke test) can use another folder.
+#
+# HERMES // OS runs as one service per domain (the `server` binary in `serve <service>` mode), all on
+# the host network and bound to 127.0.0.1, behind the hermes-edge proxy (Caddy), the only one on the
+# LAN. The routing comes from life-manager/backend/crates/server/src/topology.rs, which generates
+# life-manager/infra-deploy/Caddyfile (`server caddy-routes`). Events cross services over Redis
+# (EVENT_BUS=redis). One shared database, ownership enforced: each service connects as the same user
+# and switches to its own NOLOGIN role (DB_ROLE=svc_<name>), which may write only the tables that
+# service owns (life-manager/backend/crates/kit/src/ownership.rs). The platform applies the
+# migrations; the other services wait for them. Services call each other directly (127.0.0.1) with a
+# shared service token (HERMES_INTERNAL_TOKEN, or the one generated into the database).
+#
+#   podman-compose up -d          the split stack (this file)
+#   ./scripts/dev.sh              dev mode: the monolith with hot reload (podman-compose.dev.yml)
+#   ./scripts/dev.sh mono         rollback: the release monolith (podman-compose.mono.yml)
+#   ./scripts/dev.sh release      back to the split stack from dev mode or the rollback
+# The dev.sh commands also remove the containers of the layout being left (podman-compose 1.6's
+# --remove-orphans can't be relied on for that).
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+# Shared blocks (YAML anchors; compose ignores the x- keys themselves)
+# ---------------------------------------------------------------------------
+# Where the edge and the services reach each service (host network, so host ports). Written out on
+# purpose: podman-compose feeds a service's own environment back into its interpolation, so an entry
+# computed from its own variable would get the prefix twice.
+x-upstreams: &upstreams
+  UP_PLATFORM: 127.0.0.1:${PORT_PREFIX:-}8101
+  UP_SYNC: 127.0.0.1:${PORT_PREFIX:-}8102
+  UP_TODOS: 127.0.0.1:${PORT_PREFIX:-}8103
+  UP_ROUTINES: 127.0.0.1:${PORT_PREFIX:-}8104
+  UP_GOALS: 127.0.0.1:${PORT_PREFIX:-}8105
+  UP_COURSES: 127.0.0.1:${PORT_PREFIX:-}8106
+  UP_FINANCE: 127.0.0.1:${PORT_PREFIX:-}8107
+  UP_DASHBOARDS: 127.0.0.1:${PORT_PREFIX:-}8108
+  UP_SERVERS: 127.0.0.1:${PORT_PREFIX:-}8109
+  UP_INTELLIGENCE: 127.0.0.1:${PORT_PREFIX:-}8110
+
+# Environment of every server process.
+x-hermes-env: &hermes-env
+  <<: *upstreams
+  RUST_LOG: ${RUST_LOG:-info}
+  HERMES_SERVER_HOST: 127.0.0.1
+  EVENT_BUS: redis
+  DATABASE_URL: postgres://${POSTGRES_USER:-hermes}:${POSTGRES_PASSWORD:-hermes}@127.0.0.1:${PORT_PREFIX:-}${POSTGRES_PORT:-5432}/${POSTGRES_DB:-hermes_os}
+  REDIS_URL: redis://127.0.0.1:${PORT_PREFIX:-}${REDIS_PORT:-6379}
+  # A HERMES_GATEWAY_URL in .env replaces this default whole, PORT_PREFIX included.
+  HERMES_GATEWAY_URL: ${HERMES_GATEWAY_URL:-http://127.0.0.1:${PORT_PREFIX:-}8642/v1}
+  STATIC_DIST_DIR: /app/apps/web/dist
+  YOUTUBE_LISTS_DB: /app/data/database/youtube-lists.sqlite
+  YOUTUBE_LISTS_NOTES_DIR: /app/data/knowledge-data/youtube
+  SECOND_BRAIN_DIR: /app/data/second-brain
+  REQUIRE_WEB_LOGIN: ${REQUIRE_WEB_LOGIN:-false}
+  # Browser/DNS-rebinding guards (see .env.example), applied by every process: extra host names the
+  # server may be reached by, and extra origins allowed to call it cross-origin. IPs, localhost and
+  # LAN names work without these.
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  # Service-to-service token (plm_svc_...); empty = the one migration 0005 generated in the database.
+  HERMES_INTERNAL_TOKEN: ${HERMES_INTERNAL_TOKEN:-}
+
+# Hermes API credentials: only for the processes that call the gateway (chat, knights, health).
+x-gateway-env: &gateway-env
+  HERMES_API_KEY: ${HERMES_API_KEY:-}
+  HERMES_GATEWAY_API_KEY: ${HERMES_GATEWAY_API_KEY:-}
+  HERMES_GATEWAY_TIMEOUT_SECS: ${HERMES_GATEWAY_TIMEOUT_SECS:-300}
+
+# The operator account (seeded at startup by the platform).
+x-admin-env: &admin-env
+  HERMES_ADMIN_USER: ${HERMES_ADMIN_USER:-operator}
+  HERMES_ADMIN_PASSWORD: ${HERMES_ADMIN_PASSWORD:-hermes-os-local}
+  HERMES_BOOTSTRAP_PAT: ${HERMES_BOOTSTRAP_PAT:-}
+
+# Container settings of every server process (one release image, built by hermes-platform).
+x-hermes-service: &hermes-service
+  # HERMES_SERVER_IMAGE lets a test build run under another tag.
+  image: ${HERMES_SERVER_IMAGE:-localhost/hermes-os-server:latest}
+  restart: unless-stopped
+  # Host network, like the hermes service: the Hermes API only listens on the host's 127.0.0.1:8642,
+  # which a bridged container cannot reach. Postgres and Redis are reached through their published ports.
+  network_mode: host
+  # Host-network containers keep a copy of the host's resolv.conf from when they were created, which
+  # breaks DNS after moving to another network. Public resolvers work on any network.
+  dns:
+    - 1.1.1.1
+    - 8.8.8.8
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-healthcheck-timing: &healthcheck-timing
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+
 services:
   # ===========================================================================
   # 1. PostgreSQL 16 + pgvector (Primary Relational & Vector Store)
@@ -12,8 +123,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-hermes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hermes}
       POSTGRES_DB: ${POSTGRES_DB:-hermes_os}
+    # Only the HERMES // OS server processes talk to the database, over 127.0.0.1: nothing else on the
+    # network needs it.
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${PORT_PREFIX:-}${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./life-manager/infra-deploy/initdb/01-pgvector.sql:/docker-entrypoint-initdb.d/01-pgvector.sql:ro
@@ -31,8 +144,9 @@ services:
     image: docker.io/library/redis:7-alpine
     container_name: hermes_os_redis
     restart: unless-stopped
+    # Same as postgres: only the server processes use it (cache, event bus), and Redis has no password.
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${PORT_PREFIX:-}${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -43,60 +157,193 @@ services:
       start_period: 2s
 
   # ===========================================================================
-  # 3. HERMES // OS Unified Server (Axum REST + SSE + /mcp + Static Web SPA)
+  # 3. HERMES // OS services (one per domain, `server serve <name>`) and the edge proxy
   # ===========================================================================
-  hermes-server:
+  # platform (:8101): auth, PATs, health, OpenAPI, the SSE event stream (every service's events, via Redis)
+  # and the web SPA; seeds the operator account and applies the database migrations.
+  hermes-platform:
+    <<: *hermes-service
+    # The only service with a build section: every service runs this image.
     build:
       context: ./life-manager
       dockerfile: infra-deploy/Dockerfile
-    image: localhost/hermes-os-server:latest
-    container_name: hermes_os_server
-    restart: unless-stopped
-    # Host network, like the hermes service: the Hermes API only listens on the host's 127.0.0.1:8642,
-    # which a bridged container cannot reach. Postgres and Redis are reached through their published ports.
-    network_mode: host
-    # Host-network containers keep a copy of the host's resolv.conf from when they were created, which
-    # breaks DNS after moving to another network. Public resolvers work on any network.
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
+    command: ["/app/server", "serve", "platform"]
     environment:
-      PORT: ${HERMES_SERVER_PORT:-8080}
-      RUST_LOG: ${RUST_LOG:-info}
-      DATABASE_URL: postgres://${POSTGRES_USER:-hermes}:${POSTGRES_PASSWORD:-hermes}@127.0.0.1:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-hermes_os}
-      REDIS_URL: redis://127.0.0.1:${REDIS_PORT:-6379}
-      HERMES_GATEWAY_URL: ${HERMES_GATEWAY_URL:-http://127.0.0.1:8642/v1}
-      HERMES_API_KEY: ${HERMES_API_KEY:-}
-      STATIC_DIST_DIR: /app/apps/web/dist
-      YOUTUBE_LISTS_DB: /app/data/database/youtube-lists.sqlite
-      YOUTUBE_LISTS_NOTES_DIR: /app/data/knowledge-data/youtube
-      SECOND_BRAIN_DIR: /app/data/second-brain
-      HERMES_ADMIN_USER: ${HERMES_ADMIN_USER:-operator}
-      HERMES_ADMIN_PASSWORD: ${HERMES_ADMIN_PASSWORD:-hermes-os-local}
-      HERMES_BOOTSTRAP_PAT: ${HERMES_BOOTSTRAP_PAT:-}
-      REQUIRE_WEB_LOGIN: ${REQUIRE_WEB_LOGIN:-false}
+      <<: [*hermes-env, *gateway-env, *admin-env]
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8101
+      DB_ROLE: svc_platform
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8101/healthz || exit 1"
+
+  # sync (:8102): mobile delta sync (/api/sync/*). Writes the 8 replicated tables in one transaction (the
+  # documented exception to table ownership); the routines service exports the check-in notes it receives.
+  hermes-sync:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "sync"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8102
+      DB_ROLE: svc_sync
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8102/healthz || exit 1"
+
+  # todos (:8103): projects, tasks, focus timer.
+  hermes-todos:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "todos"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8103
+      DB_ROLE: svc_todos
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8103/healthz || exit 1"
+
+  # routines (:8104): routines, ideal week, check-ins and weekly reviews (exported into the vault, also
+  # for check-ins that arrive through mobile sync).
+  hermes-routines:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "routines"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8104
+      DB_ROLE: svc_routines
     volumes:
-      - ./data:/app/data
+      - ${HERMES_DATA_DIR:-./data}/second-brain:/app/data/second-brain
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8104/healthz || exit 1"
+
+  # goals (:8105): yearly cycles, goals, key results; recomputes goal rollups when other domains change.
+  hermes-goals:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "goals"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8105
+      DB_ROLE: svc_goals
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8105/healthz || exit 1"
+
+  # courses (:8106): courses; imports YouTube playlists from the crawler database (read-only); keeps
+  # each course's study time (sum of its focus sessions).
+  hermes-courses:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "courses"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8106
+      DB_ROLE: svc_courses
+    volumes:
+      - ${HERMES_DATA_DIR:-./data}/database:/app/data/database:ro
+      - ${HERMES_DATA_DIR:-./data}/knowledge-data:/app/data/knowledge-data:ro
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8106/healthz || exit 1"
+
+  # finance (:8107): portfolio, quotes, monthly plans, FIRE.
+  hermes-finance:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "finance"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8107
+      DB_ROLE: svc_finance
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8107/healthz || exit 1"
+
+  # dashboards (:8108): Room Monitor decks, widgets, life score.
+  hermes-dashboards:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "dashboards"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8108
+      DB_ROLE: svc_dashboards
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8108/healthz || exit 1"
+
+  # servers (:8109): monitored servers; runs the prober (exactly one copy).
+  hermes-servers:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "servers"]
+    environment:
+      <<: *hermes-env
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8109
+      DB_ROLE: svc_servers
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8109/healthz || exit 1"
+
+  # intelligence (:8110): Hermes chat, MCP (/mcp, /api/mcp), knights (the scheduler: exactly one copy), vault,
+  # companion. MCP tools run in the service owning their domain (and undo there), so only the vault is mounted.
+  hermes-intelligence:
+    <<: *hermes-service
+    command: ["/app/server", "serve", "intelligence"]
+    environment:
+      <<: [*hermes-env, *gateway-env]
+      HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8110
+      DB_ROLE: svc_intelligence
+    volumes:
+      - ${HERMES_DATA_DIR:-./data}/second-brain:/app/data/second-brain
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8110/healthz || exit 1"
+
+  # The one LAN-facing port: routes each path to its service (the Caddyfile generated from the
+  # topology), streams SSE unbuffered, and answers 404 for /internal/* and /healthz.
+  hermes-edge:
+    # Pinned (caddy:2 = v2.11.9, the image of 2026-11-30). To update: podman pull docker.io/library/caddy:2,
+    # then put the output of  podman image inspect --format '{{.Digest}}' docker.io/library/caddy:2  here.
+    image: docker.io/library/caddy@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      <<: *upstreams
+      PORT: ${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}
+    volumes:
+      - ./life-manager/infra-deploy/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
+      hermes-platform:
         condition: service_healthy
     healthcheck:
-      test: "curl -fsS http://127.0.0.1:8080/api/health || exit 1"
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
+      <<: *healthcheck-timing
+      test: "wget -q -O /dev/null http://127.0.0.1:${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}/api/health || exit 1"
+
+  # The all-in-one monolith (`/app/server` without arguments: every route and background job in one
+  # process, on PORT and all interfaces). Not started by default: podman-compose.mono.yml (rollback)
+  # and podman-compose.dev.yml (hot reload) switch to it and park the split services above.
+  hermes-server:
+    <<: *hermes-service
+    profiles: ["mono"]
+    container_name: hermes_os_server
+    environment:
+      <<: [*hermes-env, *gateway-env, *admin-env]
+      HERMES_SERVER_HOST: 0.0.0.0
+      EVENT_BUS: local
+      PORT: ${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}
+    volumes:
+      - ${HERMES_DATA_DIR:-./data}:/app/data
+    healthcheck:
+      <<: *healthcheck-timing
+      test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}/api/health || exit 1"
 
   # ===================================================
   # 5. Hermes Agent (Nous Research) - AI agent over the second brain vault
   # ===================================================
   # Start alone with: podman-compose up -d hermes
   # Chat:             podman exec -it hermes hermes
-  # Dashboard:        http://localhost:9119 (bound to localhost only)
+  # Dashboard:        http://localhost:9119 (bound to localhost only; 19119 with PORT_PREFIX=1)
   hermes:
-    image: docker.io/nousresearch/hermes-agent:latest
+    # Pinned (the :latest of 2026-11-28): this image gets every secret in .env and migrates its state in
+    # hermes-mds, so updates are deliberate. To update: podman pull docker.io/nousresearch/hermes-agent:latest,
+    # then put the output of  podman image inspect --format '{{.Digest}}' docker.io/nousresearch/hermes-agent:latest  here.
+    image: docker.io/nousresearch/hermes-agent@sha256:e02c561e146cb9189ffaea3d6e9ff545abec6659400e96d6edf9e4d3897f26e9
     container_name: hermes
     restart: unless-stopped
     network_mode: host
@@ -120,11 +367,17 @@ services:
       OBSIDIAN_VAULT_PATH: /vault
       HERMES_DASHBOARD: "1"
       HERMES_DASHBOARD_HOST: 127.0.0.1
+      # Host network, so these are the host ports. Base values are written out on purpose:
+      # podman-compose feeds a service's own environment back into its interpolation, so
+      # ${API_SERVER_PORT:-8642} here would get the prefix twice (118642).
+      # An API_SERVER_PORT line in data/database/hermes-mds/.env would win over this one.
+      API_SERVER_PORT: "${PORT_PREFIX:-}8642"
+      HERMES_DASHBOARD_PORT: "${PORT_PREFIX:-}9119"
     volumes:
       # Everything the agent can reach: its own state, the vault and (read-only) the crawler output.
-      - ./data/database/hermes-mds:/opt/data
-      - ./data/second-brain:/vault
-      - ./data/knowledge-data:/knowledge:ro
+      - ${HERMES_DATA_DIR:-./data}/database/hermes-mds:/opt/data
+      - ${HERMES_DATA_DIR:-./data}/second-brain:/vault
+      - ${HERMES_DATA_DIR:-./data}/knowledge-data:/knowledge:ro
     command: ["gateway", "run"]
 
   # ===================================================
@@ -133,19 +386,21 @@ services:
   # One-shot helper: installs the SilverBullet libraries pinned in scripts/silverbullet-libs.sh into
   # the vault when they are missing, then exits. SilverBullet picks the new files up by itself.
   silverbullet-libs:
-    image: docker.io/curlimages/curl:latest
+    image: docker.io/curlimages/curl@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75   # :latest of 2026-10-28
     container_name: silverbullet-libs
     restart: "no"
     user: "0:0"                        # root inside = your host user under rootless podman
     entrypoint: ["sh", "/scripts/silverbullet-libs.sh"]
     volumes:
       - ./scripts/silverbullet-libs.sh:/scripts/silverbullet-libs.sh:ro
-      - ./data/second-brain:/data
+      - ${HERMES_DATA_DIR:-./data}/second-brain:/data
 
   # Start alone with: podman-compose up -d silverbullet
-  # Open:             http://localhost:3010 (bound to localhost only; reach it remotely via an SSH tunnel)
+  # Open:             http://localhost:3010 (bound to localhost only, 13010 with PORT_PREFIX=1;
+  #                   reach it remotely via an SSH tunnel)
   silverbullet:
-    image: ghcr.io/silverbulletmd/silverbullet:latest
+    # Pinned like hermes (the :latest of 2026-11-26); update the same way.
+    image: ghcr.io/silverbulletmd/silverbullet@sha256:b4a188c5137dd6af1b60db4be3e6bb33dc56aa85df9d52cfd821352254582b35
     container_name: silverbullet
     restart: unless-stopped
     depends_on:
@@ -157,9 +412,9 @@ services:
       # the server. The vault lives on this machine, so offline use isn't needed.
       SB_DISABLE_SERVICE_WORKER: "1"
     volumes:
-      - ./data/second-brain:/data
+      - ${HERMES_DATA_DIR:-./data}/second-brain:/data
     ports:
-      - "127.0.0.1:3010:3000"
+      - "127.0.0.1:${PORT_PREFIX:-}3010:3000"
 
 volumes:
   postgres_data:

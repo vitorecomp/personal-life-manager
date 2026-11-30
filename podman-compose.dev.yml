@@ -1,0 +1,112 @@
+# ===========================================================================
+# Dev mode: the stack of podman-compose.yml with hot reload for the backend and the web app.
+# This file only lists what changes; podman-compose merges it over podman-compose.yml.
+#
+#   hermes-server  the all-in-one monolith (every domain in one process, as before the split) run from
+#                  life-manager/backend instead of the release image: watchexec rebuilds and restarts
+#                  it on every saved change (debug build; the first start compiles everything and takes
+#                  a few minutes, later rebuilds take seconds).
+#   web            Vite dev server with HMR on http://localhost:${PORT_PREFIX}5173 (15173 with
+#                  PORT_PREFIX=1), proxying /api and /mcp to hermes-server. Changes in
+#                  life-manager/apps/web and packages/ show up in the browser without a reload.
+#   split stack    the per-domain services and the edge are parked under the `split` profile, so they
+#                  don't run beside the monolith (one knight scheduler, one prober, one owner of the
+#                  web port). `./scripts/dev.sh` stops the ones still running.
+#
+# Start:            ./scripts/dev.sh        (podman-compose -f podman-compose.yml -f podman-compose.dev.yml up -d)
+# Logs:             ./scripts/dev.sh logs
+# Back to release:  ./scripts/dev.sh release
+# Only the services whose config changed are recreated, so postgres, redis, hermes and silverbullet
+# keep running across the switch.
+# ===========================================================================
+
+x-split: &split
+  profiles: ["split"]
+
+services:
+  hermes-server:
+    profiles: !reset []
+    build:
+      context: ./life-manager
+      dockerfile: infra-deploy/Dockerfile.dev
+    image: localhost/hermes-os-server-dev:latest
+    working_dir: /workspace/backend
+    command:
+      - watchexec
+      - --restart
+      - --watch
+      - crates
+      - --watch
+      - migrations
+      - --watch
+      - Cargo.toml
+      - --watch
+      - Cargo.lock
+      - --
+      - cargo
+      - run
+      - --bin
+      - server
+    environment:
+      CARGO_TARGET_DIR: /cargo-target
+      RUST_BACKTRACE: "1"
+    volumes:
+      - ./life-manager/backend:/workspace/backend
+      - dev_cargo_registry:/usr/local/cargo/registry
+      - dev_cargo_target:/cargo-target
+    healthcheck:
+      # The first start compiles the whole workspace before the server answers.
+      start_period: 20m
+
+  hermes-platform: *split
+  hermes-sync: *split
+  hermes-todos: *split
+  hermes-routines: *split
+  hermes-goals: *split
+  hermes-courses: *split
+  hermes-finance: *split
+  hermes-dashboards: *split
+  hermes-servers: *split
+  hermes-intelligence: *split
+  hermes-edge: *split
+
+  web:
+    image: docker.io/library/node:24-slim
+    container_name: hermes_os_web_dev
+    restart: unless-stopped
+    # Host network like hermes-server, so the proxy reaches it on 127.0.0.1.
+    network_mode: host
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    working_dir: /workspace
+    environment:
+      CI: "true"
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      # Cached in the node_modules volume, so pnpm isn't downloaded again on every start.
+      COREPACK_HOME: /workspace/node_modules/.corepack
+      HERMES_API_PROXY_TARGET: http://127.0.0.1:${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}
+    # Installs into the container's own node_modules (the volumes below), so the host's
+    # node_modules are never touched; the store sits in the same volume so pnpm can hardlink.
+    command:
+      - sh
+      - -c
+      - >-
+        corepack pnpm@10.34.7 install --frozen-lockfile --filter '@hermes/web...'
+        --store-dir /workspace/node_modules/.pnpm-store
+        && exec corepack pnpm@10.34.7 --filter @hermes/web dev
+        --port ${PORT_PREFIX:-}5173
+    volumes:
+      - ./life-manager:/workspace
+      - dev_node_modules:/workspace/node_modules
+      - dev_node_modules_web:/workspace/apps/web/node_modules
+      - dev_node_modules_ui:/workspace/packages/ui/node_modules
+      - dev_node_modules_api_client:/workspace/packages/api-client/node_modules
+
+volumes:
+  dev_cargo_registry:
+  dev_cargo_target:
+  dev_node_modules:
+  dev_node_modules_web:
+  dev_node_modules_ui:
+  dev_node_modules_api_client:

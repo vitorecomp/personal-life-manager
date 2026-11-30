@@ -676,12 +676,11 @@ test.describe('Area D Tier 1 — F08 Scoped UUIDv7 Mobile Delta Sync & F36 Full-
     '[T1][F36] unified container stack manifests (podman-compose.yml, infra-deploy/Dockerfile, initdb/01-pgvector.sql) match production architecture',
     { tag: ['@tier1', '@F36'] },
     async () => {
+      // The root podman-compose.yml is the only stack definition (infra-deploy/ has no compose file);
+      // podman-compose.mono.yml overlays it to roll back to the all-in-one hermes-server.
       const rootComposePath = path.join(E2E_PATHS.workspaceRoot, 'podman-compose.yml');
-      const infraPodmanPath = path.join(
-        E2E_PATHS.repoRoot,
-        'infra-deploy',
-        'podman-compose.yml',
-      );
+      const monoOverlayPath = path.join(E2E_PATHS.workspaceRoot, 'podman-compose.mono.yml');
+      const caddyfilePath = path.join(E2E_PATHS.repoRoot, 'infra-deploy', 'Caddyfile');
       const dockerfilePath = path.join(E2E_PATHS.repoRoot, 'infra-deploy', 'Dockerfile');
       const pgvectorSqlPath = path.join(
         E2E_PATHS.repoRoot,
@@ -691,19 +690,24 @@ test.describe('Area D Tier 1 — F08 Scoped UUIDv7 Mobile Delta Sync & F36 Full-
       );
 
       expect(fs.existsSync(rootComposePath)).toBe(true);
-      expect(fs.existsSync(infraPodmanPath)).toBe(true);
+      expect(fs.existsSync(monoOverlayPath)).toBe(true);
+      expect(fs.existsSync(caddyfilePath)).toBe(true);
+      expect(fs.existsSync(path.join(E2E_PATHS.repoRoot, 'infra-deploy', 'podman-compose.yml'))).toBe(
+        false,
+      );
       expect(fs.existsSync(dockerfilePath)).toBe(true);
       expect(fs.existsSync(pgvectorSqlPath)).toBe(true);
 
-      for (const composeFile of [rootComposePath, infraPodmanPath]) {
-        const content = fs.readFileSync(composeFile, 'utf8');
-        expect(content).toContain('pgvector/pgvector:pg16');
-        expect(content).toContain('redis:7-alpine');
-        expect(content).toContain('hermes-server');
-        // The root stack runs hermes-server on the host network, so it sets PORT instead.
-        expect(content).toMatch(/\$\{HERMES_SERVER_PORT:-8080\}(:8080)?/);
-        expect(content).toContain('/app/apps/web/dist');
-      }
+      const content = fs.readFileSync(rootComposePath, 'utf8');
+      expect(content).toContain('pgvector/pgvector:pg16');
+      expect(content).toContain('redis:7-alpine');
+      expect(content).toContain('hermes-edge');
+      expect(content).toContain('hermes-server');
+      // Host network: the edge (and the rollback monolith) set PORT instead of publishing a port.
+      expect(content).toMatch(/\$\{HERMES_SERVER_PORT:-8080\}(:8080)?/);
+      expect(content).toContain('/app/apps/web/dist');
+      expect(fs.readFileSync(monoOverlayPath, 'utf8')).toContain('hermes-server');
+      expect(fs.readFileSync(caddyfilePath, 'utf8')).toContain('reverse_proxy {$UP_PLATFORM}');
 
       const dockerfile = fs.readFileSync(dockerfilePath, 'utf8');
       expect(dockerfile).toMatch(

@@ -583,6 +583,45 @@ function base64ToUint8(base64: string): Uint8Array {
   return new Uint8Array(Buffer.from(base64, 'base64'));
 }
 
+// Persisted snapshots are stored as `hermes-sqlite-v2:<savedAtMs>:<base64 db>` in both localStorage
+// and (on native) Capacitor Preferences, so create() can tell which copy is newer. Values without the
+// prefix are legacy raw-base64 snapshots and count as the oldest possible copy.
+const SNAPSHOT_ENVELOPE_PREFIX = 'hermes-sqlite-v2:';
+
+interface StoredSnapshot {
+  source: 'localStorage' | 'preferences';
+  savedAt: number;
+  base64: string;
+}
+
+function encodeSnapshotEnvelope(bytes: Uint8Array, savedAt: number): string {
+  return `${SNAPSHOT_ENVELOPE_PREFIX}${savedAt}:${uint8ToBase64(bytes)}`;
+}
+
+function decodeSnapshotEnvelope(
+  raw: string | null | undefined,
+  source: StoredSnapshot['source'],
+): StoredSnapshot | null {
+  if (typeof raw !== 'string') return null;
+  if (raw.startsWith(SNAPSHOT_ENVELOPE_PREFIX)) {
+    const rest = raw.slice(SNAPSHOT_ENVELOPE_PREFIX.length);
+    const sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    const savedAt = Number(rest.slice(0, sep));
+    const base64 = rest.slice(sep + 1);
+    if (!Number.isFinite(savedAt) || base64.length <= 16) return null;
+    return { source, savedAt, base64 };
+  }
+  return raw.length > 16 ? { source, savedAt: 0, base64: raw } : null;
+}
+
+function describeStorageError(err: unknown): string {
+  if (err instanceof Error) {
+    return err.name && err.name !== 'Error' ? `${err.name}: ${err.message}` : err.message;
+  }
+  return String(err);
+}
+
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
   try {
@@ -625,6 +664,14 @@ export class MobileSqliteEngine {
   private db: SqlJsDatabase;
   private storageKey: string;
   private persistEnabled: boolean;
+  private closed = false;
+  /** savedAt of the newest snapshot written or restored; keeps envelope timestamps monotonic. */
+  private lastSavedAt = 0;
+  private persistError: string | null = null;
+  private persistListeners = new Set<(error: string | null) => void>();
+  /** Preferences writes are serialized and coalesced: only the newest pending snapshot is written. */
+  private preferencesWriteInFlight = false;
+  private pendingPreferencesWrite: { envelope: string; localError: string | null } | null = null;
 
   constructor(db: SqlJsDatabase, storageKey = MOBILE_SQLITE_STORAGE_KEY, persistEnabled = true) {
     this.db = db;
@@ -642,32 +689,105 @@ export class MobileSqliteEngine {
     const persist = options?.persist ?? true;
     const SQL = await getSqlStatic();
 
-    let restoredBytes: Uint8Array | null = null;
-    if (persist && !options?.fresh && typeof localStorage !== 'undefined') {
-      try {
-        const rawB64 = localStorage.getItem(storageKey);
-        if (rawB64 && rawB64.length > 16) {
-          restoredBytes = base64ToUint8(rawB64);
+    // Gather every persisted copy: localStorage (always written) and Capacitor Preferences (written on
+    // native, survives WebView storage eviction and has no ~5 MB localStorage quota). Newest wins.
+    const stored: StoredSnapshot[] = [];
+    if (persist && !options?.fresh) {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const local = decodeSnapshotEnvelope(localStorage.getItem(storageKey), 'localStorage');
+          if (local) stored.push(local);
+        } catch (err) {
+          console.error('[hermes-mobile] could not read the localStorage SQLite snapshot', err);
         }
-      } catch {
-        restoredBytes = null;
       }
-    }
-
-    let sqlDb: SqlJsDatabase;
-    if (restoredBytes) {
       try {
-        sqlDb = new SQL.Database(restoredBytes);
-      } catch {
-        sqlDb = new SQL.Database();
+        const { value } = await Preferences.get({ key: storageKey });
+        const prefs = decodeSnapshotEnvelope(value, 'preferences');
+        if (prefs) stored.push(prefs);
+      } catch (err) {
+        console.error('[hermes-mobile] could not read the Preferences SQLite snapshot', err);
       }
-    } else {
-      sqlDb = new SQL.Database();
+    }
+    // Newest first; on a tie localStorage (the synchronous copy) wins.
+    stored.sort(
+      (a, b) =>
+        b.savedAt - a.savedAt ||
+        (a.source === 'localStorage' ? -1 : 0) - (b.source === 'localStorage' ? -1 : 0),
+    );
+
+    let sqlDb: SqlJsDatabase | null = null;
+    let restoredSavedAt = 0;
+    for (const candidate of stored) {
+      let db: SqlJsDatabase | null = null;
+      try {
+        db = new SQL.Database(base64ToUint8(candidate.base64));
+        // Opening is lazy; touch the schema so a corrupt snapshot fails here, not later.
+        db.exec('SELECT count(*) FROM sqlite_master;');
+        sqlDb = db;
+        restoredSavedAt = candidate.savedAt;
+        break;
+      } catch (err) {
+        try {
+          db?.close();
+        } catch {
+          // Ignore close errors on a corrupt database
+        }
+        console.error(
+          `[hermes-mobile] discarding unreadable SQLite snapshot from ${candidate.source}`,
+          err,
+        );
+      }
     }
 
-    const engine = new MobileSqliteEngine(sqlDb, storageKey, persist);
+    const engine = new MobileSqliteEngine(sqlDb ?? new SQL.Database(), storageKey, persist);
+    engine.lastSavedAt = restoredSavedAt;
     engine.initializeSchemaAndSeeds();
     return engine;
+  }
+
+  /**
+   * Releases the sql.js database. A closed engine never persists again, so async work still holding
+   * a replaced engine cannot overwrite the snapshot written by its successor.
+   */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.persistListeners.clear();
+    this.pendingPreferencesWrite = null;
+    try {
+      this.db.close();
+    } catch {
+      // Already closed
+    }
+  }
+
+  isClosed(): boolean {
+    return this.closed;
+  }
+
+  /** Last persistence failure (null when the newest snapshot is safely stored somewhere). */
+  getPersistenceError(): string | null {
+    return this.persistError;
+  }
+
+  onPersistenceStatusChange(listener: (error: string | null) => void): () => void {
+    this.persistListeners.add(listener);
+    return () => {
+      this.persistListeners.delete(listener);
+    };
+  }
+
+  private setPersistenceError(error: string | null): void {
+    if (this.persistError === error) return;
+    this.persistError = error;
+    for (const listener of this.persistListeners) {
+      try {
+        listener(error);
+      } catch {
+        // A faulty listener must not break persistence
+      }
+    }
   }
 
   getNativePlatformInfo(): { isNative: boolean; platform: string } {
@@ -682,19 +802,73 @@ export class MobileSqliteEngine {
   }
 
   private persistSnapshot(): void {
-    if (!this.persistEnabled) return;
+    if (!this.persistEnabled || this.closed) return;
+    const isNative = this.getNativePlatformInfo().isNative;
+
+    let envelope: string;
     try {
-      const exported = this.db.export();
-      const b64 = uint8ToBase64(exported);
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(this.storageKey, b64);
-      }
-      if (this.getNativePlatformInfo().isNative) {
-        void Preferences.set({ key: this.storageKey, value: b64 }).catch(() => {});
-      }
-    } catch {
-      // Ignore storage quota errors in constrained environments
+      const savedAt = Math.max(Date.now(), this.lastSavedAt + 1);
+      envelope = encodeSnapshotEnvelope(this.db.export(), savedAt);
+      this.lastSavedAt = savedAt;
+    } catch (err) {
+      console.error('[hermes-mobile] could not export the SQLite snapshot', err);
+      this.setPersistenceError(`SNAPSHOT_EXPORT_FAILED // ${describeStorageError(err)}`);
+      return;
     }
+
+    let localError: string | null = null;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(this.storageKey, envelope);
+      } catch (err) {
+        // Typically QuotaExceededError once the base64 snapshot outgrows the ~5 MB localStorage quota.
+        localError = describeStorageError(err);
+        console.error(
+          `[hermes-mobile] localStorage rejected the SQLite snapshot (${envelope.length} chars)`,
+          err,
+        );
+      }
+    } else {
+      localError = 'localStorage unavailable';
+    }
+
+    if (isNative) {
+      // Preferences gets the snapshot even when localStorage failed; create() restores the newest copy.
+      this.queuePreferencesWrite(envelope, localError);
+      if (localError === null) this.setPersistenceError(null);
+      return;
+    }
+    this.setPersistenceError(localError === null ? null : `LOCAL_STORAGE_WRITE_FAILED // ${localError}`);
+  }
+
+  private queuePreferencesWrite(envelope: string, localError: string | null): void {
+    this.pendingPreferencesWrite = { envelope, localError };
+    if (this.preferencesWriteInFlight) return;
+    this.preferencesWriteInFlight = true;
+    void (async () => {
+      try {
+        while (this.pendingPreferencesWrite && !this.closed) {
+          const job = this.pendingPreferencesWrite;
+          this.pendingPreferencesWrite = null;
+          try {
+            await Preferences.set({ key: this.storageKey, value: job.envelope });
+            if (job.localError !== null && !this.pendingPreferencesWrite) {
+              // localStorage is stale but the Preferences copy is current: nothing is lost.
+              this.setPersistenceError(null);
+            }
+          } catch (err) {
+            console.error('[hermes-mobile] Capacitor Preferences rejected the SQLite snapshot', err);
+            if (job.localError !== null) {
+              this.setPersistenceError(
+                `SNAPSHOT_NOT_SAVED // localStorage: ${job.localError}; Preferences: ${describeStorageError(err)}`,
+              );
+            }
+          }
+        }
+      } finally {
+        this.preferencesWriteInFlight = false;
+      }
+    })();
   }
 
   private queryAll(sql: string, params?: unknown[]): Record<string, unknown>[] {

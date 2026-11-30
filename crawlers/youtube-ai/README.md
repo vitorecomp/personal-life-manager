@@ -23,8 +23,9 @@ folder, they move with it when youtube-lists hands the video to another playlist
 2. Put your Gemini API key in the project root `.env` as `GEMINI_API_KEY=...`.
 
 Optional `.env` settings: `YOUTUBE_AI_MODEL`, `YOUTUBE_AI_MAX_VIDEOS` (default: no limit), `YOUTUBE_AI_MODE`
-(`flex`, `standard` or `batch`), `YOUTUBE_AI_WORKERS` (default 4) and `YOUTUBE_AI_BATCH_SIZE`
-(default 50).
+(`flex`, `standard`, `priority` or `batch`), `YOUTUBE_AI_WORKERS` (default 4), `YOUTUBE_AI_BATCH_SIZE`
+(default 50), `YOUTUBE_AI_TIMEOUT` (seconds per answer, default 3600) and `YOUTUBE_AI_CLASSIFY_MODEL`
+(classification model, default: the same as `YOUTUBE_AI_MODEL`). `run.sh` passes them all on.
 
 ## Running
 
@@ -103,7 +104,7 @@ failed and retried on the next run. Batch jobs left by earlier runs are collecte
 | `--reclassify` | classify the candidates again (after editing the categories) |
 | `--classify-limit N` | classify at most N videos per run (default: no limit; `0` also means no limit) |
 | `--classify-request-size N` | videos per classification request (default 50) |
-| `--classify-model MODEL` | model for classification (default: same as `--model`) |
+| `--classify-model MODEL` | model for classification (default: same as `--model`; `YOUTUBE_AI_CLASSIFY_MODEL`) |
 | `--no-classify` | skip classification; analyse every selected video fully |
 
 ## Classification

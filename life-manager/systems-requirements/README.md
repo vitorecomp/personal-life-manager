@@ -1,6 +1,6 @@
 # Systems Requirements — `HERMES // OS` (Personal Life Manager)
 
-> **Status**: **Locked v1.0 — Ready for Implementation Sign-Off** (Zero Code Written Yet)
+> **Status**: **Locked v1.0** — implemented in `life-manager/` (`backend/`, `apps/`, `packages/`); these specs remain the reference for scope and design.
 > **System Stack**: **Rust** Multi-Crate Backend (`Axum` + `SQLx` + `/mcp`) + **`hermes gateway`** AI Engine + **100% CSR React SPA** (`Vite` + `packages/ui`) + **Capacitor Offline-First Mobile App**
 
 This folder holds the finalized **v1.0 requirement specifications and 14-reference visual atlas** refined through our architectural & UX review.

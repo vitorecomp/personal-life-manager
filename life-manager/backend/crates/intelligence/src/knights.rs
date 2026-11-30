@@ -3,7 +3,7 @@ use hermes_domain::{
     Agent, AgentQueueResponse, AgentRun, AgentRunFilter, AgentRunStatus, AgentTrigger,
     AgentTriggerType, AgentWithTelemetry, ApiError, ArenaZone, CreateAgentRequest,
     CreateAgentTriggerRequest, DispatchAgentRequest, SessionOrigin, SystemEvent,
-    TaskListFilter, TurnOrderQueueItem, UpdateAgentRequest, UpdateAgentTriggerRequest, new_uuid_v7,
+    TurnOrderQueueItem, UpdateAgentRequest, UpdateAgentTriggerRequest, new_uuid_v7,
 };
 use rust_decimal::Decimal;
 use sqlx::{Row, types::Json};
@@ -670,7 +670,7 @@ impl IntelligenceService {
         let today = Utc::now().date_naive();
         let today_str = today.format("%Y-%m-%d").to_string();
 
-        let active_goals_str = match self.life_ops.list_goals(None, None, None).await {
+        let active_goals_str = match self.life_ops.goals().list_goals().await {
             Ok(goals) => {
                 let items: Vec<String> = goals
                     .into_iter()
@@ -686,7 +686,7 @@ impl IntelligenceService {
             Err(_) => "No active goals".to_string(),
         };
 
-        let portfolio_summary_str = match self.life_ops.get_portfolio_allocation(None, None).await {
+        let portfolio_summary_str = match self.life_ops.finance().allocation().await {
             Ok(alloc) => format!(
                 "BRL {:.2} / USD {:.2} (FX {:.4})",
                 (alloc.total_brl_cents as f64) / 100.0,
@@ -696,7 +696,7 @@ impl IntelligenceService {
             Err(_) => "BRL 0.00 / USD 0.00".to_string(),
         };
 
-        let due_tasks_str = match self.life_ops.list_tasks(TaskListFilter::default()).await {
+        let due_tasks_str = match self.life_ops.todos().list_tasks().await {
             Ok(tasks) => {
                 let due: Vec<String> = tasks
                     .into_iter()
@@ -716,7 +716,7 @@ impl IntelligenceService {
             Err(_) => "No due tasks".to_string(),
         };
 
-        let due_reviews_str = match self.life_ops.list_due_spaced_reviews().await {
+        let due_reviews_str = match self.life_ops.courses().due_reviews().await {
             Ok(reviews) => {
                 let items: Vec<String> = reviews
                     .into_iter()
@@ -892,6 +892,7 @@ impl IntelligenceService {
                             knight_policy: Some(agent_telemetry.agent.tools_policy.clone()),
                             allowed_tools: None,
                             bypass_approval_gate: false,
+                            requested_policy: None,
                         },
                     )
                     .await
@@ -983,10 +984,11 @@ impl IntelligenceService {
                     "tool_calls": req.tool_call,
                 });
 
+                // Uses the client's long gateway timeout (`HERMES_GATEWAY_TIMEOUT_SECS`): a real
+                // Knight run takes far longer than the old 2s cap, which silently dropped it.
                 let mut http_req = self
                     .http_client
                     .post(&runs_url)
-                    .timeout(std::time::Duration::from_millis(2000))
                     .header("X-Hermes-Session-Key", &session_key)
                     .json(&runs_body);
                 if let Some(ref key) = self.gateway_api_key {
@@ -1094,6 +1096,7 @@ impl IntelligenceService {
                                                 ),
                                                 allowed_tools: None,
                                                 bypass_approval_gate: false,
+                                                requested_policy: None,
                                             },
                                         )
                                         .await
@@ -1443,13 +1446,21 @@ impl IntelligenceService {
             ApiError::internal(format!("Failed to start JobScheduler: {e}"))
         })?;
 
-        // Subscribe to SystemEvent bus for event triggers
+        // Subscribe to SystemEvent bus for event triggers. In the split stack the bus is bridged
+        // over Redis, so this also receives the goals / finance / courses services' events.
         let mut rx = self.life_ops.subscribe_events();
         let svc_events = self.clone();
         tokio::spawn(async move {
-            while let Ok(ev) = rx.recv().await {
-                if ev.trigger_event_name().is_some() {
-                    let _ = svc_events.handle_system_event(&ev).await;
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => {
+                        if ev.trigger_event_name().is_some() {
+                            let _ = svc_events.handle_system_event(&ev).await;
+                        }
+                    }
+                    // A burst outran the listener: skip what was missed instead of stopping.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
         });

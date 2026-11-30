@@ -2,8 +2,9 @@
 """Pre-commit check: refuse commits that would add credentials.
 
 Blocks (in the lines being added, so it stays fast on large commits):
-  - credential-looking strings (Google/AWS/OpenAI-style/GitHub/Slack keys, private keys)
-  - the actual secret values from the project's .env (any *KEY*, *TOKEN*, *SECRET*, *PASSWORD* value)
+  - credential-looking strings (Google/AWS/OpenAI-style/GitHub/Slack keys, HERMES // OS plm_pat_ tokens,
+    private keys)
+  - the actual secret values from the project's .env (any *KEY*, *TOKEN*, *SECRET*, *PASSWORD*, *_PAT value)
   - files that hold secrets or data: .env, private keys, cookie files, rclone.conf, OAuth client files, databases
 Placeholders (AKIA...EXAMPLE, sk-xxxxxxxx...) are allowed. To commit anyway: git commit --no-verify
 
@@ -22,6 +23,7 @@ PATTERNS = [
     ("API key", re.compile(r"(?<![A-Za-z0-9-])sk-(?:proj-|ant-)?[A-Za-z0-9_]{20,}")),
     ("GitHub token", re.compile(r"(?<![A-Za-z0-9])(?:gh[pousr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{40,})")),
     ("Slack token", re.compile(r"(?<![A-Za-z0-9])xox[baprs]-[0-9A-Za-z-]{10,}")),
+    ("HERMES // OS access token", re.compile(r"(?<![A-Za-z0-9_])plm_pat_[0-9a-f]{32}(?![0-9A-Za-z])")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
 ]
 SECRET_FILES = re.compile(
@@ -31,7 +33,7 @@ SECRET_FILES = re.compile(
 
 
 def placeholder(value: str) -> bool:
-    body = re.sub(r"^(AIza|AKIA|ASIA|sk-(proj-|ant-)?|gh[pousr]_|github_pat_|xox[baprs]-)", "", value)
+    body = re.sub(r"^(AIza|AKIA|ASIA|sk-(proj-|ant-)?|gh[pousr]_|github_pat_|xox[baprs]-|plm_pat_)", "", value)
     return value.endswith("EXAMPLE") or len(set(body.lower())) <= 4
 
 
@@ -42,7 +44,8 @@ def env_secrets() -> dict:
         for line in open(path, encoding="utf-8"):
             key, _, value = line.strip().partition("=")
             value = value.strip().strip("\"'")
-            if re.search(r"KEY|TOKEN|SECRET|PASSWORD|PASS", key) and len(value) >= 12:
+            # (^|_)PAT($|_): GITHUB_PAT, HERMES_BOOTSTRAP_PAT, but not DROPBOX_PATH
+            if re.search(r"KEY|TOKEN|SECRET|PASSWORD|PASS|(^|_)PAT($|_)", key) and len(value) >= 12:
                 found[key] = value
     return found
 

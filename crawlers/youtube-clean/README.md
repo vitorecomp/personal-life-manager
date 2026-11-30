@@ -15,6 +15,7 @@ be removed.
 ./crawlers/youtube-clean/run.sh --playlist Build --apply  # only one playlist
 ./crawlers/youtube-clean/run.sh --only deleted --apply    # only deleted videos, keep private ones
 ./crawlers/youtube-clean/run.sh --limit 20 --apply        # at most 20 removals this run
+./crawlers/youtube-clean/run.sh --force --apply           # also remove a suspicious number of "unavailable" ones
 ./crawlers/youtube-clean/run.sh -h                        # manual and every option
 ```
 
@@ -33,12 +34,17 @@ Settings come from the project root `.env`: `YOUTUBE_COOKIES_BROWSER` (your YouT
 - **Finding them:** each playlist is read live from YouTube, including the unavailable entries it
   hides by default. Entries titled "[Private video]" or "[Deleted video]", or that can't be played
   and have no length, are the ones to remove. `--only private,deleted,unavailable` narrows that.
+- **Unavailable is a guess:** "unavailable" (not playable, no length, no placeholder title) is a
+  heuristic. If it matches more than half of a playlist and more than 5 videos, YouTube has probably
+  changed its page, so those entries are left alone with a warning. Check the playlist, then rerun
+  with `--force` to remove them anyway. Private and deleted entries are not affected.
 - **Removing:** it uses the same internal call youtube.com makes when you click "Remove from
   playlist", 50 videos per request, authenticated with your browser's cookies. `yt-dlp` reads the
   cookies and signs the requests.
-- **Log:** every removal, or failed removal, is appended to
-  `data/database/youtube-clean-log.csv`, with the playlist, video ID, position and reason.
-  If a private video becomes public again, you can find it there and re-add it.
+- **Log:** every removal is appended to `data/database/youtube-clean-log.csv` before its request
+  goes out (status `sending`), then again with the outcome, with the playlist, video ID, position
+  and reason. So the log has it even if a run dies mid-request. If a private video becomes public
+  again, you can find it there and re-add it.
 
 This is YouTube's internal API, not the official one. The official YouTube Data API can't edit Watch
 later at all. If YouTube changes its website, removals may fail; they're reported and logged, and

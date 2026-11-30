@@ -110,6 +110,7 @@ pub fn validate_custom_sql_query(raw_sql: &str) -> Result<String, ApiError> {
 
     const SENSITIVE_TABLES: &[&str] = &[
         "API_TOKENS",
+        "INTERNAL_SERVICE_SECRET",
         "USERS",
         "WEB_SESSIONS",
         "PG_SHADOW",

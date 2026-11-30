@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 hermes-domain.workspace = true
+hermes-kit.workspace = true
 hermes-life-ops.workspace = true
 
 anyhow.workspace = true

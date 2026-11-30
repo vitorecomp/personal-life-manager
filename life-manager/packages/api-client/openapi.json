@@ -13980,6 +13980,7 @@
       },
       "UpdateTaskRequest": {
         "type": "object",
+        "description": "PATCH body for a task. For the nullable fields (project, goal, course, lesson, parent task,\nvault note, scheduled/due date, estimate, energy, recurrence) an absent key leaves the value\nunchanged and an explicit `null` clears it; for the other fields `null` means unchanged.",
         "properties": {
           "actual_seconds": {
             "type": [

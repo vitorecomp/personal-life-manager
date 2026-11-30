@@ -240,7 +240,7 @@ test.describe('Area A Tier 1 — Repository Hygiene, Infrastructure, Migrations 
       const privatePaths = [
         '.agents/teamwork/ORIGINAL_REQUEST.md',
         'data/second-brain/Daily/2026-11-14.md',
-        'data/knowledge-data/lists/youtube/test.md',
+        'data/knowledge-data/youtube/test.md',
         'data/database/youtube-lists.sqlite',
       ];
 
@@ -352,7 +352,7 @@ test.describe('Area A Tier 1 — Repository Hygiene, Infrastructure, Migrations 
 
       // HERMES // OS runtime & auth keys
       expect(envMap.get('PORT')).toBe('8080');
-      expect(envMap.get('STATIC_DIST_DIR')).toBe('../apps/web/dist');
+      expect(envMap.get('STATIC_DIST_DIR')).toBe('life-manager/apps/web/dist');
       expect(envMap.get('SECOND_BRAIN_DIR')).toBe('data/second-brain');
       expect(envMap.get('HERMES_ADMIN_USER')).toBe('operator');
       expect(envMap.get('HERMES_ADMIN_PASSWORD')).toBe('hermes-os-local');
@@ -362,7 +362,10 @@ test.describe('Area A Tier 1 — Repository Hygiene, Infrastructure, Migrations 
         'postgres://hermes:hermes@127.0.0.1:5432/hermes_os',
       );
       expect(envMap.get('REDIS_URL')).toBe('redis://127.0.0.1:6379');
-      expect(envMap.get('HERMES_GATEWAY_URL')).toBe('http://127.0.0.1:8642/v1');
+      // Documented but left unset on purpose: the built-in default is the local gateway, and under
+      // podman-compose an active value would bypass PORT_PREFIX.
+      expect(envMap.has('HERMES_GATEWAY_URL')).toBe(false);
+      expect(envExample).toContain('# HERMES_GATEWAY_URL=http://127.0.0.1:8642/v1');
       expect(envMap.has('HERMES_API_KEY')).toBe(true);
 
       // Preserved crawler & sync script keys
@@ -381,30 +384,62 @@ test.describe('Area A Tier 1 — Repository Hygiene, Infrastructure, Migrations 
         ).toBe(true);
       }
       expect(envMap.get('YOUTUBE_LISTS_DB')).toContain('data/database/youtube-lists.sqlite');
-      expect(envMap.get('YOUTUBE_LISTS_NOTES_DIR')).toContain(
-        'data/knowledge-data/lists/youtube',
-      );
+      expect(envMap.get('YOUTUBE_LISTS_NOTES_DIR')).toContain('data/knowledge-data/youtube');
     },
   );
 
   test(
-    '[T1][F03] podman-compose.yml and infra-deploy/ define pgvector:pg16, redis:7-alpine, 01-pgvector.sql, and unified multi-stage Dockerfile',
+    '[T1][F03] podman-compose.yml and infra-deploy/ define pgvector:pg16, redis:7-alpine, 01-pgvector.sql, the split services behind the Caddy edge, and unified multi-stage Dockerfile',
     { tag: ['@tier1', '@F03'] },
     async () => {
-      for (const composeRel of ['podman-compose.yml', 'infra-deploy/podman-compose.yml']) {
-        const composeText = fs.readFileSync(
-          resolveAnyRoot(composeRel),
-          'utf8',
-        );
-        expect(composeText).toContain('pgvector/pgvector:pg16');
-        expect(composeText).toContain('redis:7-alpine');
-        expect(composeText).toContain('hermes-server');
-        expect(composeText).toContain('/app/apps/web/dist');
-        // The root stack runs hermes-server on the host network (to reach the Hermes API on
-        // 127.0.0.1:8642), so it sets PORT instead of publishing a port.
-        expect(composeText).toMatch(/8080\}?:8080|PORT: \$\{HERMES_SERVER_PORT:-8080\}/);
-        expect(composeText).toContain('01-pgvector.sql');
+      // The root podman-compose.yml is the only stack definition (infra-deploy/ keeps the Dockerfiles
+      // and the edge's generated Caddyfile); podman-compose.mono.yml is the monolith rollback overlay.
+      const composeText = fs.readFileSync(resolveAnyRoot('podman-compose.yml'), 'utf8');
+      expect(composeText).toContain('pgvector/pgvector:pg16');
+      expect(composeText).toContain('redis:7-alpine');
+      expect(composeText).toContain('/app/apps/web/dist');
+      expect(composeText).toContain('01-pgvector.sql');
+      // One release image, one process per domain (`server serve <service>`), all behind hermes-edge.
+      for (const service of [
+        'platform',
+        'sync',
+        'todos',
+        'routines',
+        'goals',
+        'courses',
+        'finance',
+        'dashboards',
+        'servers',
+        'intelligence',
+      ]) {
+        expect(composeText).toContain(`hermes-${service}:`);
+        expect(composeText).toContain(`["/app/server", "serve", "${service}"]`);
       }
+      expect(composeText).toContain('hermes-edge:');
+      expect(composeText).toMatch(/image: docker\.io\/library\/caddy@sha256:[0-9a-f]{64}/);
+      // The edge runs on the host network (like the services, which reach the Hermes API on
+      // 127.0.0.1:8642), so it sets PORT instead of publishing a port (optionally behind PORT_PREFIX).
+      expect(composeText).toMatch(
+        /8080\}?:8080|PORT: (?:\$\{PORT_PREFIX:-\})?\$\{HERMES_SERVER_PORT:-8080\}/,
+      );
+      expect(composeText).toContain('/healthz');
+      // The monolith stays available as the rollback (podman-compose.mono.yml switches to it).
+      expect(composeText).toContain('hermes-server:');
+      const monoText = fs.readFileSync(resolveAnyRoot('podman-compose.mono.yml'), 'utf8');
+      expect(monoText).toContain('hermes-server:');
+      expect(monoText).toContain('hermes-edge:');
+
+      const caddyfile = fs.readFileSync(
+        path.join(E2E_PATHS.repoRoot, 'infra-deploy', 'Caddyfile'),
+        'utf8',
+      );
+      expect(caddyfile).toContain('admin off');
+      expect(caddyfile).toContain('auto_https off');
+      expect(caddyfile).toContain(':{$PORT}');
+      expect(caddyfile).toContain('reverse_proxy {$UP_TODOS}');
+      // The SSE upstreams (platform's event stream, intelligence's chat stream and /mcp) are unbuffered.
+      expect(caddyfile.match(/flush_interval -1/g)?.length).toBe(2);
+      expect(caddyfile).toContain('@blocked path /internal /internal/* /healthz');
 
       const dockerfile = fs.readFileSync(
         path.join(E2E_PATHS.repoRoot, 'infra-deploy', 'Dockerfile'),

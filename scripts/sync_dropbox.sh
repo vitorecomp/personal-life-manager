@@ -6,11 +6,13 @@ set -euo pipefail
 # data/knowledge-data/ (crawler output, notes included: Dropbox is its only backup) and any
 # non-Markdown file of data/second-brain/.
 #
-# Usage:
-#   ./scripts/sync_dropbox.sh                 push: make Dropbox match data/ (default)
+# Usage (there is no default action: a push replaces the Dropbox copy, so it has to be asked for):
+#   ./scripts/sync_dropbox.sh push            make Dropbox match data/
 #   ./scripts/sync_dropbox.sh pull            bring files that are newer on Dropbox into data/
 #   ./scripts/sync_dropbox.sh check           compare both sides without changing anything
 #   add --dry-run to see what would happen, --force to sync even while a crawler or Hermes is running
+#   or SQLite left unfinished-write files, --remove-missing to let a push move top-level folders that
+#   are missing here (but exist on Dropbox) out of Dropbox
 #
 # Settings (project root .env): DROPBOX_REMOTE (rclone remote name, default "dropbox"),
 #                               DROPBOX_PATH (folder inside Dropbox, default "second-brain")
@@ -35,20 +37,27 @@ env_value() {
     printf '%s' "${value:-$default}"
 }
 
-usage() { sed -n '4,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
-ACTION="push"
+ACTION=""
 DRY_RUN=()
 FORCE=0
+REMOVE_MISSING=0
 for arg in "$@"; do
     case "$arg" in
         push|pull|check) ACTION="$arg" ;;
         --dry-run|-n) DRY_RUN=(--dry-run) ;;
         --force) FORCE=1 ;;
+        --remove-missing) REMOVE_MISSING=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo -e "${RED}Unknown argument: $arg${NC}" >&2; usage >&2; exit 1 ;;
     esac
 done
+if [[ -z "$ACTION" ]]; then
+    usage >&2
+    echo -e "${RED}Say what to do: push, pull or check.${NC}" >&2
+    exit 1
+fi
 
 REMOTE="$(env_value DROPBOX_REMOTE dropbox)"
 REMOTE_PATH="$(env_value DROPBOX_PATH second-brain)"
@@ -79,20 +88,42 @@ if [[ "$ACTION" == "push" ]] && [[ -z "$(find "$LOCAL_DIR" -type f -not -path "*
     exit 1
 fi
 
-# A crawler writing the SQLite database right now would give Dropbox a half-written copy.
-if [[ "$ACTION" != "check" && $FORCE -eq 0 ]]; then
+# A crawler writing the SQLite database during the transfer would give Dropbox (or, on pull, data/) a
+# half-written copy. So hold every crawler lock until this script exits: the crawlers take theirs
+# without waiting, so they refuse to start meanwhile instead of writing under rclone.
+if [[ "$ACTION" != "check" ]]; then
     for lock in "$LOCAL_DIR"/database/*.lock; do
         [[ -e "$lock" ]] || continue
-        if ! flock -n "$lock" true 2>/dev/null; then
-            echo -e "${RED}A crawler is running (lock held: $(basename "$lock")).${NC}" >&2
-            echo "Wait for it to finish, or pass --force to sync anyway." >&2
-            exit 1
+        exec {lock_fd}<"$lock"
+        if ! flock -n "$lock_fd"; then
+            if [[ $FORCE -eq 0 ]]; then
+                echo -e "${RED}A crawler is running (lock held: $(basename "$lock")).${NC}" >&2
+                echo "Wait for it to finish, or pass --force to sync anyway." >&2
+                exit 1
+            fi
+            echo -e "${YELLOW}A crawler is running ($(basename "$lock")); syncing anyway (--force).${NC}" >&2
         fi
     done
+fi
+
+if [[ "$ACTION" != "check" && $FORCE -eq 0 ]]; then
     # Hermes keeps its SQLite session and memory stores open while it runs.
     if command -v podman >/dev/null 2>&1 && [[ -n "$(podman ps -q --filter name='^hermes$' 2>/dev/null)" ]]; then
         echo -e "${RED}Hermes is running.${NC}" >&2
         echo "Stop it first (podman-compose stop hermes), or pass --force to sync anyway." >&2
+        exit 1
+    fi
+    # With nothing running, a non-empty -journal or -wal next to a SQLite file means a write never
+    # finished (a crawler or Hermes was killed). Pushed, Dropbox gets a database that doesn't match it;
+    # pulled over, SQLite would replay that file into the wrong database and corrupt it.
+    unfinished="$(find "$LOCAL_DIR/database" -type f \( -name '*-journal' -o -name '*-wal' \) -size +0 \
+        -not -path '*/.git/*' 2>/dev/null || true)"
+    if [[ -n "$unfinished" ]]; then
+        echo -e "${RED}SQLite left unfinished-write files:${NC}" >&2
+        echo "$unfinished" | sed 's/^/  /' >&2
+        echo "Open each database once so SQLite finishes or rolls the write back (start the crawler or" >&2
+        echo "Hermes again, or: sqlite3 <database> 'PRAGMA integrity_check;'), then sync again." >&2
+        echo "Or pass --force to sync anyway." >&2
         exit 1
     fi
 fi
@@ -109,6 +140,25 @@ FILTERS=(
 COMMON=(--transfers 8 --checkers 16 --stats-one-line --stats 10s -v)
 [[ -t 1 ]] && COMMON+=(--progress)
 STAMP="$(date +%Y%m%d-%H%M%S)"
+
+# rclone sync makes Dropbox an exact copy of data/, so a top-level folder that exists on Dropbox but is
+# missing or empty here (a fresh machine, a renamed folder) would be moved out of Dropbox, and for
+# knowledge-data/ Dropbox is the only backup. Refuse unless that is really meant.
+if [[ "$ACTION" == "push" && $REMOVE_MISSING -eq 0 ]]; then
+    local_tops="$(rclone lsf "$LOCAL_DIR" -R --files-only "${FILTERS[@]}" | cut -d/ -f1 | sort -u)"
+    remote_tops="$(rclone lsf "$DEST" --dirs-only 2>/dev/null | sed 's#/$##' || true)"
+    missing=()
+    while IFS= read -r dir; do
+        [[ -z "$dir" ]] && continue
+        grep -qxF -- "$dir" <<<"$local_tops" || missing+=("$dir")
+    done <<<"$remote_tops"
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo -e "${RED}These folders are on Dropbox but have nothing to sync here:${NC} ${missing[*]}" >&2
+        echo "A push would move them out of Dropbox (into $REMOTE_PATH-versions/). If this is a new machine," >&2
+        echo "run '$0 pull' first. If they really should go, pass --remove-missing." >&2
+        exit 1
+    fi
+fi
 
 case "$ACTION" in
     push)

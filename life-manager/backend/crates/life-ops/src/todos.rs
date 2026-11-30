@@ -8,6 +8,8 @@ use hermes_domain::{
     error::ApiError,
     events::SystemEvent,
     id::new_uuid_v7,
+    internal::{GoalInput, InternalEvent},
+    nullable,
     todos::{
         ActiveTimerResponse, BulkUpdateTasksRequest, CreateProjectRequest, CreateTaskRequest,
         CreateTimeSessionRequest, FlowEdge, FlowNode, FlowStageSummary, Project,
@@ -89,9 +91,7 @@ impl LifeOpsService {
         .fetch_one(&self.pool)
         .await?;
 
-        if let Some(goal_id) = project.goal_id {
-            let _ = self.recalculate_goal_rollups(goal_id).await;
-        }
+        self.emit_internal(InternalEvent::goal_inputs(project.goal_id.map(GoalInput::Goal)));
 
         Ok(project)
     }
@@ -136,12 +136,13 @@ impl LifeOpsService {
         .fetch_one(&self.pool)
         .await?;
 
-        if let Some(gid) = existing.goal_id {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
-        if let Some(gid) = updated.goal_id {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
+        self.emit_internal(InternalEvent::goal_inputs(
+            existing
+                .goal_id
+                .into_iter()
+                .chain(updated.goal_id)
+                .map(GoalInput::Goal),
+        ));
 
         Ok(updated)
     }
@@ -172,10 +173,13 @@ impl LifeOpsService {
 
         tx.commit().await?;
 
-        if let Some(gid) = existing.goal_id {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
-        self.recalculate_goals_linked_to_project(id).await;
+        self.emit_internal(InternalEvent::goal_inputs(
+            existing
+                .goal_id
+                .map(GoalInput::Goal)
+                .into_iter()
+                .chain([GoalInput::Project(id)]),
+        ));
 
         Ok(())
     }
@@ -418,8 +422,7 @@ impl LifeOpsService {
             timestamp: Utc::now(),
         });
 
-        self.refresh_task_linked_goals(task.project_id, task.goal_id)
-            .await;
+        self.refresh_task_linked_goals(task.project_id, task.goal_id);
 
         Ok(task)
     }
@@ -437,7 +440,7 @@ impl LifeOpsService {
             }
             None => existing.title.clone(),
         };
-        if let Some(est) = req.estimated_minutes {
+        if let Some(Some(est)) = req.estimated_minutes {
             if est < 0 {
                 return Err(ApiError::bad_request("estimated_minutes must be >= 0"));
             }
@@ -447,7 +450,7 @@ impl LifeOpsService {
                 return Err(ApiError::bad_request("actual_seconds must be >= 0"));
             }
         }
-        if let Some(ref vp) = req.vault_note_path {
+        if let Some(Some(ref vp)) = req.vault_note_path {
             validate_vault_relative_path(vp)?;
         }
 
@@ -455,7 +458,8 @@ impl LifeOpsService {
             Some(ref ids) => dedup_uuids(ids),
             None => existing.blocked_by_task_ids.clone(),
         };
-        let parent_task_id = req.parent_task_id.or(existing.parent_task_id);
+        // Nullable columns: an absent field keeps the current value, an explicit `null` clears it.
+        let parent_task_id = nullable::apply(req.parent_task_id, existing.parent_task_id);
         self.validate_no_dependency_cycle(id, &blocked_by, parent_task_id)
             .await?;
 
@@ -468,22 +472,22 @@ impl LifeOpsService {
 
         let description_md = req.description_md.unwrap_or(existing.description_md);
         let priority = req.priority.unwrap_or(existing.priority);
-        let project_id = req.project_id.or(existing.project_id);
-        let goal_id = req.goal_id.or(existing.goal_id);
-        let course_id = req.course_id.or(existing.course_id);
-        let lesson_id = req.lesson_id.or(existing.lesson_id);
-        let vault_note_path = req.vault_note_path.or(existing.vault_note_path);
-        let scheduled_date = req.scheduled_date.or(existing.scheduled_date);
-        let due_date = req.due_date.or(existing.due_date);
-        let estimated_minutes = req.estimated_minutes.or(existing.estimated_minutes);
+        let project_id = nullable::apply(req.project_id, existing.project_id);
+        let goal_id = nullable::apply(req.goal_id, existing.goal_id);
+        let course_id = nullable::apply(req.course_id, existing.course_id);
+        let lesson_id = nullable::apply(req.lesson_id, existing.lesson_id);
+        let vault_note_path = nullable::apply(req.vault_note_path, existing.vault_note_path);
+        let scheduled_date = nullable::apply(req.scheduled_date, existing.scheduled_date);
+        let due_date = nullable::apply(req.due_date, existing.due_date);
+        let estimated_minutes = nullable::apply(req.estimated_minutes, existing.estimated_minutes);
         let actual_seconds = req.actual_seconds.unwrap_or(existing.actual_seconds);
-        let energy_level = req.energy_level.or(existing.energy_level);
+        let energy_level = nullable::apply(req.energy_level, existing.energy_level);
         let tags = req
             .tags
             .as_ref()
             .map(|t| normalize_tags(t))
             .unwrap_or(existing.tags);
-        let recurrence_rule = req.recurrence_rule.or(existing.recurrence_rule);
+        let recurrence_rule = nullable::apply(req.recurrence_rule, existing.recurrence_rule);
         let sort_order = req.sort_order.unwrap_or(existing.sort_order);
 
         let updated = sqlx::query_as::<_, Task>(
@@ -531,10 +535,8 @@ impl LifeOpsService {
             timestamp: Utc::now(),
         });
 
-        self.refresh_task_linked_goals(existing.project_id, existing.goal_id)
-            .await;
-        self.refresh_task_linked_goals(updated.project_id, updated.goal_id)
-            .await;
+        self.refresh_task_linked_goals(existing.project_id, existing.goal_id);
+        self.refresh_task_linked_goals(updated.project_id, updated.goal_id);
 
         Ok(updated)
     }
@@ -569,13 +571,14 @@ impl LifeOpsService {
                 let updated = self
                     .update_task(
                         *task_id,
+                        // Bulk edits only set values (`None` = leave unchanged).
                         UpdateTaskRequest {
                             status: req.status,
                             priority: req.priority,
-                            project_id: req.project_id,
-                            goal_id: req.goal_id,
-                            energy_level: req.energy_level,
-                            scheduled_date: req.scheduled_date,
+                            project_id: req.project_id.map(Some),
+                            goal_id: req.goal_id.map(Some),
+                            energy_level: req.energy_level.map(Some),
+                            scheduled_date: req.scheduled_date.map(Some),
                             ..Default::default()
                         },
                     )
@@ -631,8 +634,7 @@ impl LifeOpsService {
             timestamp: Utc::now(),
         });
 
-        self.refresh_task_linked_goals(existing.project_id, existing.goal_id)
-            .await;
+        self.refresh_task_linked_goals(existing.project_id, existing.goal_id);
 
         Ok(())
     }
@@ -697,31 +699,15 @@ impl LifeOpsService {
         Ok(())
     }
 
-    async fn refresh_task_linked_goals(&self, project_id: Option<Uuid>, goal_id: Option<Uuid>) {
-        if let Some(gid) = goal_id {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
-        if let Some(pid) = project_id {
-            self.recalculate_goals_linked_to_project(pid).await;
-        }
-    }
-
-    pub(crate) async fn recalculate_goals_linked_to_project(&self, project_id: Uuid) {
-        let goal_ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT goal_id FROM ( \
-                SELECT goal_id FROM projects WHERE id = $1 AND goal_id IS NOT NULL \
-                UNION \
-                SELECT goal_id FROM goal_key_results WHERE metric_type = 'linked_project' AND linked_entity_id = $1 \
-             ) t",
-        )
-        .bind(project_id)
-        .fetch_all(&self.pool)
-        .await
-        .unwrap_or_default();
-
-        for gid in goal_ids {
-            let _ = self.recalculate_goal_rollups(gid).await;
-        }
+    /// A task changed: the goal it belongs to (directly or through its project) needs its rollup
+    /// recomputed by the goals service.
+    fn refresh_task_linked_goals(&self, project_id: Option<Uuid>, goal_id: Option<Uuid>) {
+        self.emit_internal(InternalEvent::goal_inputs(
+            goal_id
+                .map(GoalInput::Goal)
+                .into_iter()
+                .chain(project_id.map(GoalInput::Project)),
+        ));
     }
 
     // =========================================================================
@@ -1038,6 +1024,9 @@ impl LifeOpsService {
     pub async fn start_timer(&self, req: StartTimerRequest) -> Result<ActiveTimerResponse, ApiError> {
         let now = Utc::now();
         let mut tx = self.pool.begin().await?;
+        // Row-locks time_sessions before writing them: take the sync log lock first (see
+        // `lock_sync_change_log`).
+        crate::sync::lock_sync_change_log(&mut tx).await?;
 
         // 1. Respect `idx_time_sessions_single_active_timer`: lock and auto-stop any existing running timer
         let existing_query = format!(
@@ -1047,6 +1036,8 @@ impl LifeOpsService {
             .fetch_all(&mut *tx)
             .await?;
 
+        // Courses whose study time the auto-stopped timers add to (the courses service recomputes).
+        let mut auto_stopped_courses: Vec<Uuid> = Vec::new();
         for active in existing_active {
             let elapsed = (now - active.started_at).num_seconds().max(1);
             sqlx::query(
@@ -1071,17 +1062,7 @@ impl LifeOpsService {
                 .execute(&mut *tx)
                 .await?;
             }
-            if let Some(cid) = active.course_id {
-                sqlx::query(
-                    "UPDATE courses SET logged_study_seconds = logged_study_seconds + $2, updated_at = $3 \
-                     WHERE id = $1",
-                )
-                .bind(cid)
-                .bind(elapsed)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
+            auto_stopped_courses.extend(active.course_id);
         }
 
         // 2. Default work/break minutes for Pomodoro presets
@@ -1126,6 +1107,7 @@ impl LifeOpsService {
 
         tx.commit().await?;
 
+        self.emit_internal(InternalEvent::study_time(auto_stopped_courses));
         self.emit_event(SystemEvent::TimerUpdated {
             session_id: Some(session.id),
             task_id: session.task_id,
@@ -1179,32 +1161,22 @@ impl LifeOpsService {
             .fetch_one(&mut *tx)
             .await?;
 
-        if duration_seconds > 0 {
-            if let Some(tid) = stopped.task_id {
-                sqlx::query(
-                    "UPDATE tasks SET actual_seconds = actual_seconds + $2, updated_at = $3 \
-                     WHERE id = $1 AND deleted_at IS NULL",
-                )
-                .bind(tid)
-                .bind(duration_seconds)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
-            if let Some(cid) = stopped.course_id {
-                sqlx::query(
-                    "UPDATE courses SET logged_study_seconds = logged_study_seconds + $2, updated_at = $3 \
-                     WHERE id = $1",
-                )
-                .bind(cid)
-                .bind(duration_seconds)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
+        if duration_seconds > 0
+            && let Some(tid) = stopped.task_id
+        {
+            sqlx::query(
+                "UPDATE tasks SET actual_seconds = actual_seconds + $2, updated_at = $3 \
+                 WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(tid)
+            .bind(duration_seconds)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
         }
 
         tx.commit().await?;
+        self.emit_internal(InternalEvent::study_time(stopped.course_id));
 
         self.emit_event(SystemEvent::TimerUpdated {
             session_id: Some(stopped.id),
@@ -1328,30 +1300,21 @@ impl LifeOpsService {
             .fetch_one(&mut *tx)
             .await?;
 
-        if req.duration_seconds > 0 {
-            if let Some(tid) = session.task_id {
-                sqlx::query(
-                    "UPDATE tasks SET actual_seconds = actual_seconds + $2, updated_at = NOW() \
-                     WHERE id = $1 AND deleted_at IS NULL",
-                )
-                .bind(tid)
-                .bind(req.duration_seconds)
-                .execute(&mut *tx)
-                .await?;
-            }
-            if let Some(cid) = session.course_id {
-                sqlx::query(
-                    "UPDATE courses SET logged_study_seconds = logged_study_seconds + $2, updated_at = NOW() \
-                     WHERE id = $1",
-                )
-                .bind(cid)
-                .bind(req.duration_seconds)
-                .execute(&mut *tx)
-                .await?;
-            }
+        if req.duration_seconds > 0
+            && let Some(tid) = session.task_id
+        {
+            sqlx::query(
+                "UPDATE tasks SET actual_seconds = actual_seconds + $2, updated_at = NOW() \
+                 WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(tid)
+            .bind(req.duration_seconds)
+            .execute(&mut *tx)
+            .await?;
         }
 
         tx.commit().await?;
+        self.emit_internal(InternalEvent::study_time(session.course_id));
         Ok(session)
     }
 
@@ -1373,32 +1336,23 @@ impl LifeOpsService {
         .execute(&mut *tx)
         .await?;
 
-        if sess.ended_at.is_some() && sess.duration_seconds > 0 {
-            if let Some(tid) = sess.task_id {
-                sqlx::query(
-                    "UPDATE tasks \
-                     SET actual_seconds = GREATEST(0, actual_seconds - $2), updated_at = NOW() \
-                     WHERE id = $1 AND deleted_at IS NULL",
-                )
-                .bind(tid)
-                .bind(sess.duration_seconds)
-                .execute(&mut *tx)
-                .await?;
-            }
-            if let Some(cid) = sess.course_id {
-                sqlx::query(
-                    "UPDATE courses \
-                     SET logged_study_seconds = GREATEST(0, logged_study_seconds - $2), updated_at = NOW() \
-                     WHERE id = $1",
-                )
-                .bind(cid)
-                .bind(sess.duration_seconds)
-                .execute(&mut *tx)
-                .await?;
-            }
+        if sess.ended_at.is_some()
+            && sess.duration_seconds > 0
+            && let Some(tid) = sess.task_id
+        {
+            sqlx::query(
+                "UPDATE tasks \
+                 SET actual_seconds = GREATEST(0, actual_seconds - $2), updated_at = NOW() \
+                 WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(tid)
+            .bind(sess.duration_seconds)
+            .execute(&mut *tx)
+            .await?;
         }
 
         tx.commit().await?;
+        self.emit_internal(InternalEvent::study_time(sess.course_id));
         Ok(())
     }
 

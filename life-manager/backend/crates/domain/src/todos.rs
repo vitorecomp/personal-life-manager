@@ -235,6 +235,9 @@ pub struct CreateTaskRequest {
     pub sort_order: Option<i32>,
 }
 
+/// PATCH body for a task. For the nullable fields (project, goal, course, lesson, parent task,
+/// vault note, scheduled/due date, estimate, energy, recurrence) an absent key leaves the value
+/// unchanged and an explicit `null` clears it; for the other fields `null` means unchanged.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema)]
 pub struct UpdateTaskRequest {
     pub title: Option<String>,
@@ -242,24 +245,54 @@ pub struct UpdateTaskRequest {
     pub description_md: Option<String>,
     pub status: Option<TaskStatus>,
     pub priority: Option<TaskPriority>,
-    pub project_id: Option<Uuid>,
-    pub goal_id: Option<Uuid>,
-    pub course_id: Option<Uuid>,
-    pub lesson_id: Option<Uuid>,
-    pub parent_task_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    #[schemars(with = "Option<Uuid>")]
+    pub project_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    #[schemars(with = "Option<Uuid>")]
+    pub goal_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    #[schemars(with = "Option<Uuid>")]
+    pub course_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    #[schemars(with = "Option<Uuid>")]
+    pub lesson_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    #[schemars(with = "Option<Uuid>")]
+    pub parent_task_id: Option<Option<Uuid>>,
     #[serde(alias = "depends_on", alias = "dependency_ids", alias = "dependencies", alias = "blocked_by")]
     pub blocked_by_task_ids: Option<Vec<Uuid>>,
-    pub vault_note_path: Option<String>,
-    pub scheduled_date: Option<NaiveDate>,
-    #[serde(alias = "due_at")]
-    pub due_date: Option<DateTime<Utc>>,
-    #[serde(alias = "estimate_minutes", alias = "duration_mins")]
-    pub estimated_minutes: Option<i32>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, nullable)]
+    #[schemars(with = "Option<String>")]
+    pub vault_note_path: Option<Option<String>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<NaiveDate>, nullable)]
+    #[schemars(with = "Option<NaiveDate>")]
+    pub scheduled_date: Option<Option<NaiveDate>>,
+    #[serde(alias = "due_at", default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<DateTime<Utc>>, nullable)]
+    #[schemars(with = "Option<DateTime<Utc>>")]
+    pub due_date: Option<Option<DateTime<Utc>>>,
+    #[serde(alias = "estimate_minutes", alias = "duration_mins", default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<i32>, nullable)]
+    #[schemars(with = "Option<i32>")]
+    pub estimated_minutes: Option<Option<i32>>,
     pub actual_seconds: Option<i64>,
-    #[serde(alias = "energy")]
-    pub energy_level: Option<TaskEnergyLevel>,
+    #[serde(alias = "energy", default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<TaskEnergyLevel>, nullable)]
+    #[schemars(with = "Option<TaskEnergyLevel>")]
+    pub energy_level: Option<Option<TaskEnergyLevel>>,
     pub tags: Option<Vec<String>>,
-    pub recurrence_rule: Option<String>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, nullable)]
+    #[schemars(with = "Option<String>")]
+    pub recurrence_rule: Option<Option<String>>,
     pub sort_order: Option<i32>,
 }
 

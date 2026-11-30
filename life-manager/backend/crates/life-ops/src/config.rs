@@ -1,6 +1,30 @@
 //! Configuration for `hermes-life-ops` repositories and engines.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Reads a path from the environment. Relative paths are taken relative to the folder holding the
+/// `.env` they came from (the repository root, nearest `.env` up from the working directory), which is
+/// how the crawlers and scripts read the same `.env`. Without this, `cargo run` in
+/// life-manager/backend would look for `data/second-brain` under life-manager/backend.
+/// Absolute paths (containers, the e2e harness) are used as they are; empty values count as unset.
+pub fn path_from_env(key: &str) -> Option<PathBuf> {
+    let raw = std::env::var(key).ok()?;
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    if path.is_absolute() {
+        return Some(path);
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let base = cwd
+        .ancestors()
+        .find(|dir| dir.join(".env").is_file())
+        .map(Path::to_path_buf)
+        .unwrap_or(cwd);
+    Some(base.join(path))
+}
 
 use crate::test_support::TestDb;
 
@@ -44,15 +68,9 @@ impl LifeOpsConfig {
         } else {
             manifest_root.parent().unwrap_or(manifest_root)
         };
-        let second_brain_dir = std::env::var("SECOND_BRAIN_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| repo_root.join("data/second-brain"));
-        let youtube_lists_db = std::env::var("YOUTUBE_LISTS_DB")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| repo_root.join("data/database/youtube-lists.sqlite"));
-        let youtube_lists_notes_dir = std::env::var("YOUTUBE_LISTS_NOTES_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| repo_root.join("data/knowledge-data/youtube"));
+        let second_brain_dir = path_from_env("SECOND_BRAIN_DIR").unwrap_or_else(|| repo_root.join("data/second-brain"));
+        let youtube_lists_db = path_from_env("YOUTUBE_LISTS_DB").unwrap_or_else(|| repo_root.join("data/database/youtube-lists.sqlite"));
+        let youtube_lists_notes_dir = path_from_env("YOUTUBE_LISTS_NOTES_DIR").unwrap_or_else(|| repo_root.join("data/knowledge-data/youtube"));
         let admin_user = std::env::var("HERMES_ADMIN_USER")
             .ok()
             .filter(|v| !v.trim().is_empty())

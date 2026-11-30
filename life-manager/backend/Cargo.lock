@@ -1080,6 +1080,7 @@ dependencies = [
  "eventsource-stream",
  "futures",
  "hermes-domain",
+ "hermes-kit",
  "hermes-life-ops",
  "hex",
  "notify",
@@ -1104,6 +1105,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "hermes-kit"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "hermes-domain",
+ "hex",
+ "redis",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "hermes-life-ops"
 version = "1.0.0"
 dependencies = [
@@ -1112,6 +1136,7 @@ dependencies = [
  "chrono",
  "futures",
  "hermes-domain",
+ "hermes-kit",
  "hex",
  "pgvector",
  "rand 0.9.5",
@@ -1142,6 +1167,7 @@ dependencies = [
  "futures",
  "hermes-domain",
  "hermes-intelligence",
+ "hermes-kit",
  "hermes-life-ops",
  "hex",
  "notify",

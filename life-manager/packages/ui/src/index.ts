@@ -165,6 +165,35 @@ export { PixelSprite } from './sprites/PixelSprite';
 export { CompanionStage } from './sprites/CompanionStage';
 export { IsometricKnightSprite } from './sprites/IsometricKnightSprite';
 
+// Top-bar idle game art: chibi Frieren, town props atlas, placeholder monsters
+export {
+  FRIEREN_CHIBI_SPRITE,
+  FRIEREN_CHIBI_SHEET_URL,
+  FRIEREN_CHIBI_ANIMATIONS,
+  TOWN_PROP_ATLAS,
+  TOWN_PROPS_SHEET_URL,
+  TOWN_PROPS_SHEET_SIZE,
+  townPropStyle,
+  GAME_MONSTER_KEYS,
+  GAME_MONSTER_DEFAULT_ANIMATIONS,
+  GAME_MONSTER_FALLBACKS,
+  gameMonsterFallbackFor,
+  gameAssetSprite,
+  type FrierenChibiAnimation,
+  type TownPropKey,
+  type TownPropPerch,
+  type TownPropRect,
+  type TownPropAtlas,
+  type GameMonsterKey,
+  type GameMonsterEnergy,
+  type GameMonsterTier,
+  type GameMonsterAnimation,
+  type GameMonsterAnimations,
+  type GameMonsterFallback,
+  type GameAssetSpriteSource,
+  type GameAssetSprite,
+} from './sprites/game';
+
 // F22: Shared Tactical Telemetry & Finance Visual Charts (REF-01, REF-06, REF-07)
 export {
   computeWaffleAllocation,

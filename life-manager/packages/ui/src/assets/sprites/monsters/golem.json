@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "app": "hermes-os-sprite-v1",
+    "version": "1.0.0",
+    "image": "golem.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 128,
+      "h": 96
+    },
+    "frameSize": {
+      "w": 32,
+      "h": 32
+    },
+    "scale": 2
+  },
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 6,
+      "loop": true
+    },
+    "hurt": {
+      "row": 1,
+      "frames": 2,
+      "fps": 8,
+      "loop": false
+    },
+    "death": {
+      "row": 2,
+      "frames": 4,
+      "fps": 8,
+      "loop": false
+    }
+  }
+}

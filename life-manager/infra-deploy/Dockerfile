@@ -56,6 +56,10 @@ WORKDIR /app
 
 COPY --from=rust-builder /app/backend/target/release/server /app/server
 COPY --from=web-builder /app/apps/web/dist /app/apps/web/dist
+# node runs the character gallery's pixelator (the script is compiled into the server; see
+# HERMES_PIXELATOR_SCRIPT). The official node binary needs only glibc and libstdc++ (already here).
+COPY --from=web-builder /usr/local/bin/node /usr/local/bin/node
+RUN node --version
 
 RUN mkdir -p /app/data/database /app/data/knowledge-data /app/data/second-brain
 

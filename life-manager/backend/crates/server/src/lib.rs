@@ -301,11 +301,13 @@ impl AppState {
     pub fn from_test_db(test_db: &hermes_life_ops::test_support::TestDb) -> Self {
         let config = ServerConfig::from_test_db(test_db, None);
         let life_ops = LifeOpsService::from_test_db(test_db);
+        // Champions go to the test's temporary folder, never to `data/`.
         let intelligence = IntelligenceService::new(
             life_ops.clone(),
             Some(config.hermes_gateway_url.clone()),
             config.hermes_gateway_api_key.clone(),
-        );
+        )
+        .with_champion_config(IntelligenceService::test_champion_config(test_db));
         Self::new(config, life_ops, intelligence)
     }
 
@@ -321,11 +323,19 @@ impl AppState {
         let mut cfg = (*self.config).clone();
         cfg.hermes_gateway_url = gw.clone();
         self.config = Arc::new(cfg);
+        let champions = self.intelligence.champions.clone();
         self.intelligence = IntelligenceService::new(
             self.life_ops.clone(),
             Some(gw),
             self.config.hermes_gateway_api_key.clone(),
         );
+        self.intelligence.champions = champions;
+        self
+    }
+
+    /// Uses `config` for champions (tests: a temporary profiles folder, a known shared MCP token).
+    pub fn with_champion_config(mut self, config: hermes_intelligence::ChampionConfig) -> Self {
+        self.intelligence = self.intelligence.with_champion_config(config);
         self
     }
 
@@ -490,6 +500,11 @@ impl AppState {
                 Ok(n) => tracing::info!("game assets: inserted {n} built-in monster(s)"),
                 Err(e) => tracing::warn!("game assets: seeding the built-in monsters failed: {e}"),
             }
+            match self.intelligence.seed_builtin_gallery_assets().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("gallery: inserted {n} built-in placeholder look(s)"),
+                Err(e) => tracing::warn!("gallery: seeding the placeholder looks failed: {e}"),
+            }
             // The AI monster generator (`/api/game/generate`) lives next to the assets. Only the
             // endpoint's host is logged, never the key.
             let generator = self.intelligence.monster_gen.config();
@@ -513,6 +528,15 @@ impl AppState {
                     generator.daily_limit
                 );
             }
+        }
+
+        if roles.contains(&Role::GalleryWorker) {
+            // The character gallery's jobs; a missing node only fails the jobs (logged here).
+            match self.intelligence.pixelator.ping().await {
+                Ok(version) => tracing::info!("gallery pixelator: node {version}"),
+                Err(e) => tracing::warn!("gallery pixelator: {e}; gallery jobs will fail"),
+            }
+            self.intelligence.spawn_gallery_worker();
         }
 
         // Derived-data workers (each recomputes fully at startup, then on `InternalEvent`s).

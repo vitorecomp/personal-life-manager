@@ -1,8 +1,46 @@
 //! Intelligence: Hermes sessions and chat SSE, MCP tools / approvals / undo over REST, Agent Studio
-//! knights, the vault inspector and the companion. (`/mcp` itself is `hermes_intelligence::mcp_router`.)
+//! knights and the Guild, the vault inspector and the companion. (`/mcp` itself is
+//! `hermes_intelligence::mcp_router`.)
 //!
-//! Routes owned by the `intelligence` service (`crate::topology::Service`); the handlers moved here
-//! unchanged from the single `build_router`.
+//! Routes owned by the `intelligence` service (`crate::topology::Service`).
+//!
+//! The Guild (knights run asynchronously on the Hermes gateway):
+//! - `GET  /api/guild/state`: knights (derived state, current run, budget / tokens left, pending
+//!   approvals), the quest board, visitors, gateway capacity, the shared identity's policy.
+//! - `POST /api/agents/{id}/quests` `{input, session_id?, title?}` -> 201 `{quest, run}` (`run` set
+//!   when it could start at once); `GET /api/agents/{id}/quests`; `GET /api/quests[?status&agent_id]`;
+//!   `GET|PATCH /api/quests/{id}` `{position?, status: "cancelled"?, title?}`.
+//! - `POST /api/agents/{id}/dispatch`: dry run -> 200 run; live -> 200 run when started, else 202
+//!   `{quest, run: null}` (queued: knight busy, gateway full or down).
+//! - `POST /api/agent-runs/{id}/stop | steer {message} | approval {choice, request_id?, all?} |
+//!   clarify {answer, request_id?}` -> `{run, gateway}`; `GET /api/agent-runs/{id}/stream`: the
+//!   gateway's run events as SSE (resume with `Last-Event-ID` or `?last_seq=`), or one
+//!   `run.snapshot` event when the gateway has no stream for the run any more.
+//! - `POST /api/agents/triggers/{id}/webhook` (header `X-Webhook-Secret`) -> 202 `{quest, run}`.
+//! - `POST /api/agents/{id}/promote` `{rotate_token?}` | `/demote` -> `ChampionResponse`: a champion's
+//!   own Hermes profile is provisioned / refreshed / archived (`hermes_intelligence::champions`).
+//! - `GET|PUT /api/guild/policy`: per-domain `READ` | `APPROVE` | `AUTO` of the shared MCP identity.
+//! - `POST /api/guild/council` `{agent_ids, topic, rounds?}` -> 201 council (deliberating);
+//!   `GET /api/guild/council[/{id}]`; `POST /api/guild/council/{id}/round | conclude | approve
+//!   {deliverables}` (`hermes_intelligence::council`).
+//! - `POST /api/hermes/gateway/sessions/{id}/recruit` `{mode: new_knight | hand_to, agent_id?, input?}`
+//!   (`hermes_intelligence::recruit`).
+//! - `POST /api/hermes/gateway/runs/{run_id}/approval {choice} | clarify {answer} | stop`
+//!   `[?profile=knight-<slug>]`: controls of a session chat's gateway run (the `run_id` of
+//!   `/chat/stream`), on the main profile unless a champion's profile is named; the gateway's answer
+//!   as is.
+//!
+//! Gateway-backed Hermes sessions (`/api/hermes/sessions*` is the legacy local archive):
+//! - `GET  /api/hermes/gateway/sessions[?source&active_minutes&limit&offset&include_archived]`,
+//!   `POST /api/hermes/gateway/sessions` `{title?, id?, folder?, origin?}`,
+//!   `GET|PATCH|DELETE /api/hermes/gateway/sessions/{id}` (PATCH `{title?, pinned?, folder?, archived?}`),
+//!   `GET /api/hermes/gateway/sessions/{id}/messages[?limit&offset&order]`,
+//!   `POST /api/hermes/gateway/sessions/{id}/fork` `{title?, id?}`,
+//!   `POST /api/hermes/gateway/sessions/{id}/chat/stream` `{message, ...}`: the gateway's SSE as is
+//!   (`assistant.delta`, `tool.*`, `approval.request`, `assistant.completed`, `run.completed`, `done`).
+
+use axum::body::Body;
+use futures::StreamExt as _;
 
 use super::prelude::*;
 
@@ -28,6 +66,44 @@ pub fn routes() -> Routes {
         .route(
             "/api/hermes/sessions/{key}/distill",
             post(handle_distill_session_to_vault),
+        )
+        .route(
+            "/api/hermes/gateway/sessions",
+            get(handle_list_gateway_sessions).post(handle_create_gateway_session),
+        )
+        .route(
+            "/api/hermes/gateway/sessions/{id}",
+            get(handle_get_gateway_session)
+                .patch(handle_update_gateway_session)
+                .delete(handle_delete_gateway_session),
+        )
+        .route(
+            "/api/hermes/gateway/sessions/{id}/messages",
+            get(handle_gateway_session_messages),
+        )
+        .route(
+            "/api/hermes/gateway/sessions/{id}/fork",
+            post(handle_fork_gateway_session),
+        )
+        .route(
+            "/api/hermes/gateway/sessions/{id}/chat/stream",
+            post(handle_gateway_session_chat_stream),
+        )
+        .route(
+            "/api/hermes/gateway/sessions/{id}/recruit",
+            post(handle_recruit_from_session),
+        )
+        .route(
+            "/api/hermes/gateway/runs/{run_id}/approval",
+            post(handle_approve_gateway_run),
+        )
+        .route(
+            "/api/hermes/gateway/runs/{run_id}/clarify",
+            post(handle_clarify_gateway_run),
+        )
+        .route(
+            "/api/hermes/gateway/runs/{run_id}/stop",
+            post(handle_stop_gateway_run),
         )
         .route("/api/hermes/chat/stream", post(handle_hermes_chat_stream))
         .route("/api/hermes/chat", post(handle_hermes_chat_stream))
@@ -66,6 +142,37 @@ pub fn routes() -> Routes {
         .route("/api/agent-runs", get(handle_list_agent_runs))
         .route("/api/agents/runs/{run_id}", get(handle_get_agent_run))
         .route("/api/agent-runs/{run_id}", get(handle_get_agent_run))
+        .route("/api/agent-runs/{run_id}/stop", post(handle_stop_agent_run))
+        .route("/api/agent-runs/{run_id}/steer", post(handle_steer_agent_run))
+        .route("/api/agent-runs/{run_id}/approval", post(handle_approve_agent_run))
+        .route("/api/agent-runs/{run_id}/clarify", post(handle_clarify_agent_run))
+        .route("/api/agent-runs/{run_id}/stream", get(handle_agent_run_stream))
+        .route("/api/guild/state", get(handle_guild_state))
+        .route(
+            "/api/guild/policy",
+            get(handle_get_guild_policy).put(handle_update_guild_policy),
+        )
+        .route(
+            "/api/guild/council",
+            get(handle_list_councils).post(handle_create_council),
+        )
+        .route("/api/guild/council/{id}", get(handle_get_council))
+        .route("/api/guild/council/{id}/round", post(handle_council_round))
+        .route("/api/guild/council/{id}/conclude", post(handle_conclude_council))
+        .route("/api/guild/council/{id}/approve", post(handle_approve_council))
+        .route("/api/quests", get(handle_list_quests))
+        .route(
+            "/api/quests/{id}",
+            get(handle_get_quest).patch(handle_update_quest),
+        )
+        .route(
+            "/api/agents/{id}/quests",
+            get(handle_list_agent_quests).post(handle_create_agent_quest),
+        )
+        .route(
+            "/api/agents/triggers/{tid}/webhook",
+            post(handle_webhook_trigger),
+        )
         .route(
             "/api/agents/{id}",
             get(handle_get_agent)
@@ -75,6 +182,8 @@ pub fn routes() -> Routes {
         )
         .route("/api/agents/{id}/runs", get(handle_list_runs_for_agent))
         .route("/api/agents/{id}/dispatch", post(handle_dispatch_agent))
+        .route("/api/agents/{id}/promote", post(handle_promote_agent))
+        .route("/api/agents/{id}/demote", post(handle_demote_agent))
         .route(
             "/api/agents/{id}/triggers",
             get(handle_list_agent_triggers).post(handle_create_agent_trigger),
@@ -372,11 +481,8 @@ async fn handle_call_mcp_tool(
     // tighten the tiers (READ / APPROVE), never downgrade a REQUIRE_APPROVAL tool to AUTO.
     let ctx = McpCallContext {
         session_key,
-        agent_run_id: None,
-        knight_policy: None,
-        allowed_tools: None,
-        bypass_approval_gate: false,
         requested_policy: payload.get("tools_policy").cloned(),
+        ..McpCallContext::default()
     };
 
     let outcome = state
@@ -544,10 +650,381 @@ async fn handle_dispatch_agent(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
     body: Bytes,
-) -> ServerResult<Json<AgentRun>> {
+) -> ServerResult<Response> {
     let req: DispatchAgentRequest = parse_optional_json_bytes(&body)?;
-    let run = state.intelligence.dispatch_agent(id, req).await?;
-    Ok(Json(run))
+    Ok(match state.intelligence.dispatch_agent(id, req).await? {
+        hermes_intelligence::DispatchOutcome::Run(run) => Json(run).into_response(),
+        hermes_intelligence::DispatchOutcome::Queued(queued) => {
+            (StatusCode::ACCEPTED, Json(queued)).into_response()
+        }
+    })
+}
+
+// =============================================================================
+// The Guild: quests, run controls, run event stream, webhook triggers
+// =============================================================================
+
+async fn handle_guild_state(State(state): State<AppState>) -> ServerResult<Json<GuildState>> {
+    Ok(Json(state.intelligence.guild_state().await?))
+}
+
+async fn handle_promote_agent(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> ServerResult<Json<ChampionResponse>> {
+    let req: PromoteAgentRequest = parse_optional_json_bytes(&body)?;
+    Ok(Json(state.intelligence.promote_agent(id, req).await?))
+}
+
+async fn handle_demote_agent(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> ServerResult<Json<ChampionResponse>> {
+    Ok(Json(state.intelligence.demote_agent(id).await?))
+}
+
+async fn handle_get_guild_policy(State(state): State<AppState>) -> ServerResult<Json<GuildPolicy>> {
+    Ok(Json(state.intelligence.guild_policy().await?))
+}
+
+async fn handle_update_guild_policy(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> ServerResult<Json<GuildPolicy>> {
+    let req: UpdateGuildPolicyRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.update_guild_policy(req).await?))
+}
+
+async fn handle_list_councils(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<Vec<Council>>> {
+    let limit = params.get("limit").and_then(|v| v.trim().parse::<i64>().ok());
+    Ok(Json(state.intelligence.list_councils(limit).await?))
+}
+
+async fn handle_create_council(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> ServerResult<(StatusCode, Json<CouncilDetail>)> {
+    let req: CreateCouncilRequest = parse_json_bytes(&body)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(state.intelligence.create_council(req).await?),
+    ))
+}
+
+async fn handle_get_council(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+) -> ServerResult<Json<CouncilDetail>> {
+    Ok(Json(state.intelligence.get_council(id).await?))
+}
+
+async fn handle_council_round(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+) -> ServerResult<Json<CouncilDetail>> {
+    Ok(Json(state.intelligence.council_next_round(id).await?))
+}
+
+async fn handle_conclude_council(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+) -> ServerResult<Json<CouncilDetail>> {
+    Ok(Json(state.intelligence.conclude_council(id).await?))
+}
+
+async fn handle_approve_council(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+    body: Bytes,
+) -> ServerResult<Json<ApproveCouncilResponse>> {
+    let req: ApproveCouncilRequest = parse_optional_json_bytes(&body)?;
+    Ok(Json(state.intelligence.approve_council(id, req).await?))
+}
+
+async fn handle_approve_gateway_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+    Query(params): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> ServerResult<Json<Value>> {
+    let req: RunApprovalRequest = parse_json_bytes(&body)?;
+    Ok(Json(
+        state
+            .intelligence
+            .approve_gateway_run(&run_id, req, params.get("profile").map(String::as_str))
+            .await?,
+    ))
+}
+
+async fn handle_clarify_gateway_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+    Query(params): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> ServerResult<Json<Value>> {
+    let req: RunClarifyRequest = parse_json_bytes(&body)?;
+    Ok(Json(
+        state
+            .intelligence
+            .clarify_gateway_run(&run_id, req, params.get("profile").map(String::as_str))
+            .await?,
+    ))
+}
+
+async fn handle_stop_gateway_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<Value>> {
+    Ok(Json(
+        state
+            .intelligence
+            .stop_gateway_run(&run_id, params.get("profile").map(String::as_str))
+            .await?,
+    ))
+}
+
+async fn handle_recruit_from_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> ServerResult<Json<RecruitResponse>> {
+    let req: RecruitRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.recruit_from_session(&id, req).await?))
+}
+
+async fn handle_list_quests(
+    State(state): State<AppState>,
+    Query(query): Query<QuestListQuery>,
+) -> ServerResult<Json<Vec<AgentQuest>>> {
+    Ok(Json(state.intelligence.list_quests(query).await?))
+}
+
+async fn handle_get_quest(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+) -> ServerResult<Json<AgentQuest>> {
+    Ok(Json(state.intelligence.get_quest(id).await?))
+}
+
+async fn handle_update_quest(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+    body: Bytes,
+) -> ServerResult<Json<AgentQuest>> {
+    let req: UpdateQuestRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.update_quest(id, req).await?))
+}
+
+async fn handle_list_agent_quests(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Query(mut query): Query<QuestListQuery>,
+) -> ServerResult<Json<Vec<AgentQuest>>> {
+    let agent = state.intelligence.fetch_raw_agent(&id).await?;
+    query.agent_id = Some(agent.id);
+    Ok(Json(state.intelligence.list_quests(query).await?))
+}
+
+async fn handle_create_agent_quest(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> ServerResult<(StatusCode, Json<EnqueueQuestResponse>)> {
+    let req: CreateQuestRequest = parse_json_bytes(&body)?;
+    let res = state
+        .intelligence
+        .create_quest_and_try_start(id, req, QuestSource::Manual, None)
+        .await?;
+    Ok((StatusCode::CREATED, Json(res)))
+}
+
+async fn handle_stop_agent_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<Uuid>,
+) -> ServerResult<Json<RunControlResponse>> {
+    Ok(Json(state.intelligence.stop_agent_run(run_id).await?))
+}
+
+async fn handle_steer_agent_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<Uuid>,
+    body: Bytes,
+) -> ServerResult<Json<RunControlResponse>> {
+    let req: SteerRunRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.steer_agent_run(run_id, req).await?))
+}
+
+async fn handle_approve_agent_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<Uuid>,
+    body: Bytes,
+) -> ServerResult<Json<RunControlResponse>> {
+    let req: RunApprovalRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.approve_agent_run(run_id, req).await?))
+}
+
+async fn handle_clarify_agent_run(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<Uuid>,
+    body: Bytes,
+) -> ServerResult<Json<RunControlResponse>> {
+    let req: RunClarifyRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.clarify_agent_run(run_id, req).await?))
+}
+
+/// An SSE response streaming `body` until the process shuts down.
+fn sse_passthrough<S>(state: &AppState, stream: S) -> Response
+where
+    S: futures::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static,
+{
+    let stream = stream.take_until(state.shutdown.wait());
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header("x-accel-buffering", "no")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn handle_agent_run_stream(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<Uuid>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Response> {
+    let last_seq = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| params.get("last_seq").map(String::as_str))
+        .and_then(|v| v.trim().parse::<i64>().ok());
+    match state.intelligence.open_run_stream(run_id, last_seq).await? {
+        Ok(resp) => Ok(sse_passthrough(&state, resp.bytes_stream())),
+        Err(run) => {
+            // No live stream (run over and forgotten, or never on the gateway): one snapshot.
+            let frame = format!(
+                "event: run.snapshot\ndata: {}\n\n",
+                json!({ "event": "run.snapshot", "run": run })
+            );
+            let once = futures::stream::once(async move { Ok::<_, reqwest::Error>(Bytes::from(frame)) });
+            Ok(sse_passthrough(&state, once))
+        }
+    }
+}
+
+async fn handle_webhook_trigger(
+    State(state): State<AppState>,
+    AxumPath(tid): AxumPath<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ServerResult<(StatusCode, Json<EnqueueQuestResponse>)> {
+    let secret = headers
+        .get(hermes_intelligence::WEBHOOK_SECRET_HEADER)
+        .or_else(|| headers.get("x-hermes-webhook-secret"))
+        .and_then(|v| v.to_str().ok());
+    let res = state
+        .intelligence
+        .fire_webhook_trigger(tid, secret, &body)
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(res)))
+}
+
+// =============================================================================
+// Gateway-backed Hermes sessions
+// =============================================================================
+
+async fn handle_list_gateway_sessions(
+    State(state): State<AppState>,
+    Query(query): Query<GatewaySessionsQuery>,
+) -> ServerResult<Json<GatewaySessionList>> {
+    Ok(Json(state.intelligence.list_gateway_sessions(query).await?))
+}
+
+async fn handle_create_gateway_session(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> ServerResult<(StatusCode, Json<GatewaySessionView>)> {
+    let req: CreateGatewaySessionRequest = parse_optional_json_bytes(&body)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(state.intelligence.create_gateway_session(req).await?),
+    ))
+}
+
+async fn handle_get_gateway_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> ServerResult<Json<GatewaySessionView>> {
+    Ok(Json(state.intelligence.get_gateway_session(&id).await?))
+}
+
+async fn handle_update_gateway_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> ServerResult<Json<GatewaySessionView>> {
+    let req: UpdateGatewaySessionRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.intelligence.update_gateway_session(&id, req).await?))
+}
+
+async fn handle_delete_gateway_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> ServerResult<Json<Value>> {
+    Ok(Json(state.intelligence.delete_gateway_session(&id).await?))
+}
+
+async fn handle_gateway_session_messages(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<Value>> {
+    let num = |k: &str| params.get(k).and_then(|v| v.trim().parse::<i64>().ok());
+    Ok(Json(
+        state
+            .intelligence
+            .gateway_session_messages(
+                &id,
+                num("limit"),
+                num("offset"),
+                params.get("order").map(String::as_str),
+            )
+            .await?,
+    ))
+}
+
+async fn handle_fork_gateway_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> ServerResult<(StatusCode, Json<GatewaySessionView>)> {
+    let req: ForkGatewaySessionRequest = parse_optional_json_bytes(&body)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(state.intelligence.fork_gateway_session(&id, req).await?),
+    ))
+}
+
+async fn handle_gateway_session_chat_stream(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ServerResult<Response> {
+    let session_key = headers
+        .get("x-hermes-session-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let resp = state
+        .intelligence
+        .gateway_session_chat_stream(&id, body, session_key.as_deref())
+        .await?;
+    Ok(sse_passthrough(&state, resp.bytes_stream()))
 }
 
 async fn handle_list_agent_triggers(

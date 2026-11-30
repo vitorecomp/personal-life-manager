@@ -290,6 +290,7 @@ pub fn api_error_from_response(status: u16, body: &[u8], service: Service) -> Ap
         Some("forbidden") => ApiError::Forbidden(message),
         Some("not_found") => ApiError::NotFound(message),
         Some("conflict") => ApiError::Conflict(message),
+        Some("insufficient_credits") => ApiError::InsufficientCredits(message),
         Some("CYCLE_DETECTED") => ApiError::CycleDetected(message),
         Some("unprocessable_entity") => ApiError::UnprocessableEntity(message),
         Some("internal_error") => ApiError::Internal(message),
@@ -297,6 +298,7 @@ pub fn api_error_from_response(status: u16, body: &[u8], service: Service) -> Ap
         _ => match status {
             400 => ApiError::BadRequest(message),
             401 => ApiError::Unauthorized(message),
+            402 => ApiError::InsufficientCredits(message),
             403 => ApiError::Forbidden(message),
             404 => ApiError::NotFound(message),
             409 => ApiError::Conflict(message),

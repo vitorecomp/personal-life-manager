@@ -26,6 +26,9 @@ pub enum ApiError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    /// 402: not enough character gallery credits.
+    #[error("{0}")]
+    InsufficientCredits(String),
     #[error("{0}")]
     CycleDetected(String),
     #[error("{0}")]
@@ -64,6 +67,10 @@ impl ApiError {
         Self::Conflict(msg.into())
     }
 
+    pub fn insufficient_credits(msg: impl Into<String>) -> Self {
+        Self::InsufficientCredits(msg.into())
+    }
+
     pub fn cycle_detected(msg: impl Into<String>) -> Self {
         Self::CycleDetected(msg.into())
     }
@@ -84,6 +91,7 @@ impl ApiError {
         match self {
             Self::BadRequest(_) | Self::InvalidSyncTable(_) => 400,
             Self::Unauthorized(_) => 401,
+            Self::InsufficientCredits(_) => 402,
             Self::Forbidden(_) => 403,
             Self::NotFound(_) => 404,
             Self::Conflict(_) => 409,
@@ -101,6 +109,7 @@ impl ApiError {
             Self::Forbidden(_) => "forbidden",
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::InsufficientCredits(_) => "insufficient_credits",
             Self::CycleDetected(_) => "CYCLE_DETECTED",
             Self::UnprocessableEntity(_) => "unprocessable_entity",
             Self::Internal(_) => "internal_error",
@@ -116,6 +125,7 @@ impl ApiError {
             | Self::Forbidden(m)
             | Self::NotFound(m)
             | Self::Conflict(m)
+            | Self::InsufficientCredits(m)
             | Self::CycleDetected(m)
             | Self::UnprocessableEntity(m)
             | Self::Internal(m)

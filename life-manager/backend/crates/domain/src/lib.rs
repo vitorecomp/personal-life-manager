@@ -7,8 +7,10 @@ pub mod dashboards;
 pub mod error;
 pub mod events;
 pub mod finance;
+pub mod gallery;
 pub mod game;
 pub mod goals;
+pub mod guild;
 pub mod hermes;
 pub mod id;
 pub mod internal;
@@ -30,8 +32,10 @@ pub use dashboards::*;
 pub use error::{ApiError, ApiErrorBody};
 pub use events::SystemEvent;
 pub use finance::*;
+pub use gallery::*;
 pub use game::*;
 pub use goals::*;
+pub use guild::*;
 pub use hermes::*;
 pub use id::{
     MOBILE_SYNC_TABLES, SYSTEM_VERSION, cents_to_decimal, is_mobile_sync_table, is_uuid_v7,

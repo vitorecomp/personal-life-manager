@@ -29,12 +29,15 @@ pub enum Role {
     StudyTime,
     /// Check-in note exporter (`DailyCheckinChanged` -> vault `Daily/<date>.md`).
     CheckinExport,
-    /// Insert the built-in game monsters whose key is missing (never overwrites edits).
+    /// Insert the built-in game monsters and placeholder character looks whose key is missing
+    /// (never overwrites edits).
     GameAssetSeed,
+    /// The character gallery's job worker (one AI character at a time, resumes after restarts).
+    GalleryWorker,
 }
 
 impl Role {
-    pub const ALL: [Role; 9] = [
+    pub const ALL: [Role; 10] = [
         Role::AdminBootstrap,
         Role::EventFanIn,
         Role::ServerProber,
@@ -44,6 +47,7 @@ impl Role {
         Role::StudyTime,
         Role::CheckinExport,
         Role::GameAssetSeed,
+        Role::GalleryWorker,
     ];
 
     /// Whether a process with this role must receive the `SystemEvent`s other processes emit.
@@ -117,9 +121,12 @@ impl ServiceTopology for Service {
                 "/api/agents",
                 "/api/agent-runs",
                 "/api/agent-triggers",
+                "/api/guild",
+                "/api/quests",
                 "/api/vault",
                 "/api/companion",
                 "/api/game",
+                "/api/gallery",
                 "/mcp",
             ],
         }
@@ -137,6 +144,7 @@ impl ServiceTopology for Service {
                 Role::KnightScheduler,
                 Role::VaultWatcher,
                 Role::GameAssetSeed,
+                Role::GalleryWorker,
             ],
             Service::Goals => &[Role::GoalRollups],
             Service::Courses => &[Role::StudyTime],

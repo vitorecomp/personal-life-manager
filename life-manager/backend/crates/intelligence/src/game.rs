@@ -370,7 +370,8 @@ fn asset_not_found(id: Uuid) -> ApiError {
 }
 
 impl IntelligenceService {
-    /// Every asset (enabled or not), optionally of one kind: built-ins first, then by name.
+    /// Every monster (enabled or not): built-ins first, then by name. Character looks
+    /// (`knight`, `visitor`) live in the gallery (`gallery.rs`).
     pub async fn list_game_assets(
         &self,
         kind: Option<GameAssetKind>,
@@ -378,7 +379,7 @@ impl IntelligenceService {
         let rows = sqlx::query_as::<_, GameAssetRow>(concat!(
             "SELECT ",
             asset_columns!(),
-            " FROM game_assets WHERE ($1::text IS NULL OR kind = $1) \
+            " FROM game_assets WHERE kind = 'monster' AND ($1::text IS NULL OR kind = $1) \
              ORDER BY built_in DESC, lower(name), name, created_at, id"
         ))
         .bind(kind.map(GameAssetKind::as_str))
@@ -391,7 +392,7 @@ impl IntelligenceService {
         sqlx::query_as::<_, GameAssetRow>(concat!(
             "SELECT ",
             asset_columns!(),
-            " FROM game_assets WHERE id = $1"
+            " FROM game_assets WHERE id = $1 AND kind = 'monster'"
         ))
         .bind(id)
         .fetch_optional(&self.pool)
@@ -400,7 +401,7 @@ impl IntelligenceService {
         .ok_or_else(|| asset_not_found(id))
     }
 
-    /// The PNG bytes of an asset's sheet.
+    /// The PNG bytes of an asset's sheet (any kind: monsters and gallery characters).
     pub async fn game_asset_sheet(&self, id: Uuid) -> Result<GameAssetSheet, ApiError> {
         let (png, updated_at): (Vec<u8>, DateTime<Utc>) =
             sqlx::query_as("SELECT sheet_png, updated_at FROM game_assets WHERE id = $1")
@@ -465,7 +466,7 @@ impl IntelligenceService {
         let current = sqlx::query_as::<_, GameAssetRow>(concat!(
             "SELECT ",
             asset_columns!(),
-            " FROM game_assets WHERE id = $1 FOR UPDATE"
+            " FROM game_assets WHERE id = $1 AND kind = 'monster' FOR UPDATE"
         ))
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -508,7 +509,9 @@ impl IntelligenceService {
     /// Deletes a user asset; built-ins answer 409 (disable them or replace their art instead).
     pub async fn delete_game_asset(&self, id: Uuid) -> Result<(), ApiError> {
         let found: Option<(bool, Option<String>, String)> =
-            sqlx::query_as("SELECT built_in, key, name FROM game_assets WHERE id = $1")
+            sqlx::query_as(
+                "SELECT built_in, key, name FROM game_assets WHERE id = $1 AND kind = 'monster'",
+            )
                 .bind(id)
                 .fetch_optional(&self.pool)
                 .await?;
@@ -520,7 +523,9 @@ impl IntelligenceService {
                 key.unwrap_or_default()
             ))),
             Some((false, _, _)) => {
-                let res = sqlx::query("DELETE FROM game_assets WHERE id = $1 AND NOT built_in")
+                let res = sqlx::query(
+                    "DELETE FROM game_assets WHERE id = $1 AND NOT built_in AND kind = 'monster'",
+                )
                     .bind(id)
                     .execute(&self.pool)
                     .await?;

@@ -58,7 +58,7 @@
 		reverse_proxy {$UP_SERVERS}
 	}
 
-	@intelligence path /api/hermes /api/hermes/* /api/mcp /api/mcp/* /api/agents /api/agents/* /api/agent-runs /api/agent-runs/* /api/agent-triggers /api/agent-triggers/* /api/vault /api/vault/* /api/companion /api/companion/* /api/game /api/game/* /mcp /mcp/*
+	@intelligence path /api/hermes /api/hermes/* /api/mcp /api/mcp/* /api/agents /api/agents/* /api/agent-runs /api/agent-runs/* /api/agent-triggers /api/agent-triggers/* /api/guild /api/guild/* /api/quests /api/quests/* /api/vault /api/vault/* /api/companion /api/companion/* /api/game /api/game/* /api/gallery /api/gallery/* /mcp /mcp/*
 	handle @intelligence {
 		reverse_proxy {$UP_INTELLIGENCE} {
 			flush_interval -1

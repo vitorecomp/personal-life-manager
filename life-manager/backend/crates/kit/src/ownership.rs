@@ -59,7 +59,8 @@ pub const TABLE_OWNERS: &[(&str, Service)] = &[
     ("dashboard_widgets", Service::Dashboards),
     // servers
     ("server_nodes", Service::Servers),
-    // intelligence: Hermes sessions, MCP gate, knights, vault index, companion phrases, game assets
+    // intelligence: Hermes sessions, MCP gate, knights (quests, runs), vault index, companion
+    // phrases, game assets, gateway session metadata, the guild (shared MCP policy, councils)
     ("vault_embeddings", Service::Intelligence),
     ("agents", Service::Intelligence),
     ("agent_triggers", Service::Intelligence),
@@ -69,6 +70,16 @@ pub const TABLE_OWNERS: &[(&str, Service)] = &[
     ("mcp_undo_actions", Service::Intelligence),
     ("companion_offline_phrases", Service::Intelligence),
     ("game_assets", Service::Intelligence),
+    ("agent_quests", Service::Intelligence),
+    ("session_meta", Service::Intelligence),
+    ("guild_policy", Service::Intelligence),
+    ("guild_councils", Service::Intelligence),
+    ("guild_council_turns", Service::Intelligence),
+    // the character gallery: raw AI images of looks, credits, generation jobs
+    ("game_asset_sources", Service::Intelligence),
+    ("gallery_credits", Service::Intelligence),
+    ("gallery_credit_log", Service::Intelligence),
+    ("gallery_jobs", Service::Intelligence),
 ];
 
 /// Tables no service writes at runtime (only the migrator, connected without a service role).

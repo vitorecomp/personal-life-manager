@@ -405,6 +405,16 @@ pub struct PendingMcpApproval {
     pub result_json: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub resolved_at: Option<DateTime<Utc>>,
+    /// The champion knight whose MCP token made the call (a knight run's approvals are also linked
+    /// through `agent_run_id`).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub agent_id: Option<Uuid>,
+    /// Who made the call: `human`, `shared` (the main Hermes profile's token, under the guild policy)
+    /// or `champion` (`None` on approvals older than the guild).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub mcp_identity: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema)]

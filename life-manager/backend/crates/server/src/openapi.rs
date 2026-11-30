@@ -833,10 +833,441 @@ pub async fn doc_list_runs_for_agent() {}
     ),
     request_body = DispatchAgentRequest,
     responses(
-        (status = 200, description = "Executed live or dry-run Knight dispatch", body = AgentRun)
+        (status = 200, description = "Dry run, or a live run that started (it proceeds on the gateway; follow it with /api/agent-runs/{id} or its stream)", body = AgentRun),
+        (status = 202, description = "Live dispatch queued: the knight is busy or the gateway is full or down", body = EnqueueQuestResponse),
+        (status = 409, description = "The knight is paused (disabled, in the barracks, or out of budget)", body = ApiErrorBody)
     )
 )]
 pub async fn doc_dispatch_agent() {}
+
+// The Guild: quests, run controls, run event stream, webhook triggers, gateway sessions.
+
+#[utoipa::path(
+    get,
+    path = "/api/guild/state",
+    operation_id = "getGuildState",
+    tag = "guild",
+    responses(
+        (status = 200, description = "Knights (derived state, current run, budget), quest board, visitors, capacity, policy", body = GuildState)
+    )
+)]
+pub async fn doc_get_guild_state() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/quests",
+    operation_id = "listQuests",
+    tag = "guild",
+    params(
+        ("status" = Option<QuestStatus>, Query, description = "queued (default) | dispatched | cancelled"),
+        ("agent_id" = Option<Uuid>, Query, description = "Only this knight's quests"),
+        ("limit" = Option<i64>, Query, description = "Max quests (default 200)")
+    ),
+    responses(
+        (status = 200, description = "Quests in board order", body = Vec<AgentQuest>)
+    )
+)]
+pub async fn doc_list_quests() {}
+
+#[utoipa::path(
+    patch,
+    path = "/api/quests/{id}",
+    operation_id = "updateQuest",
+    tag = "guild",
+    params(("id" = Uuid, Path, description = "Quest UUID")),
+    request_body = UpdateQuestRequest,
+    responses(
+        (status = 200, description = "Reordered, retitled or cancelled queued quest", body = AgentQuest),
+        (status = 409, description = "The quest is no longer queued", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_update_quest() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agents/{id}/quests",
+    operation_id = "createAgentQuest",
+    tag = "guild",
+    params(("id" = String, Path, description = "Knight UUID or slug")),
+    request_body = CreateQuestRequest,
+    responses(
+        (status = 201, description = "Queued quest, with its run when it could start at once", body = EnqueueQuestResponse),
+        (status = 409, description = "The knight is paused", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_create_agent_quest() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agent-runs/{run_id}/stop",
+    operation_id = "stopAgentRun",
+    tag = "guild",
+    params(("run_id" = Uuid, Path, description = "Agent run UUID")),
+    responses(
+        (status = 200, description = "Stop requested on the gateway", body = RunControlResponse),
+        (status = 409, description = "The run has ended or never reached the gateway", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_stop_agent_run() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agent-runs/{run_id}/steer",
+    operation_id = "steerAgentRun",
+    tag = "guild",
+    params(("run_id" = Uuid, Path, description = "Agent run UUID")),
+    request_body = SteerRunRequest,
+    responses(
+        (status = 200, description = "Message injected into the running turn", body = RunControlResponse)
+    )
+)]
+pub async fn doc_steer_agent_run() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agent-runs/{run_id}/approval",
+    operation_id = "approveAgentRun",
+    tag = "guild",
+    params(("run_id" = Uuid, Path, description = "Agent run UUID")),
+    request_body = RunApprovalRequest,
+    responses(
+        (status = 200, description = "Answer to the run's approval.request", body = RunControlResponse)
+    )
+)]
+pub async fn doc_approve_agent_run() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agent-runs/{run_id}/clarify",
+    operation_id = "clarifyAgentRun",
+    tag = "guild",
+    params(("run_id" = Uuid, Path, description = "Agent run UUID")),
+    request_body = RunClarifyRequest,
+    responses(
+        (status = 200, description = "Answer to the run's clarify.request", body = RunControlResponse)
+    )
+)]
+pub async fn doc_clarify_agent_run() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/agent-runs/{run_id}/stream",
+    operation_id = "streamAgentRun",
+    tag = "guild",
+    params(
+        ("run_id" = Uuid, Path, description = "Agent run UUID"),
+        ("last_seq" = Option<i64>, Query, description = "Resume after this sequence number (or the Last-Event-ID header)")
+    ),
+    responses(
+        (status = 200, description = "SSE: the gateway's run events (`id: N`, `data: {event, run_id, timestamp, ..., seq}`), or one `run.snapshot` event when the gateway has no stream for the run", content_type = "text/event-stream", body = String)
+    )
+)]
+pub async fn doc_stream_agent_run() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agents/triggers/{id}/webhook",
+    operation_id = "fireWebhookTrigger",
+    tag = "guild",
+    params(
+        ("id" = Uuid, Path, description = "Webhook trigger UUID"),
+        ("X-Webhook-Secret" = String, Header, description = "The trigger's shared secret")
+    ),
+    request_body(content = String, description = "Any payload; appended to the quest input", content_type = "application/json"),
+    responses(
+        (status = 202, description = "Quest queued (and started when possible)", body = EnqueueQuestResponse),
+        (status = 401, description = "Missing or wrong secret", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_fire_webhook_trigger() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agents/{id}/promote",
+    operation_id = "promoteAgent",
+    tag = "guild",
+    params(("id" = String, Path, description = "Knight UUID or slug")),
+    request_body(content = PromoteAgentRequest, description = "Optional: `{rotate_token: true}` issues a new MCP token for a champion"),
+    responses(
+        (status = 200, description = "Champion profile provisioned (`provisioned`), rewritten (`refreshed`) or given a new MCP token (`rotated`)", body = ChampionResponse),
+        (status = 409, description = "Champions are not configured (HERMES_PROFILES_DIR, the main model)", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_promote_agent() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agents/{id}/demote",
+    operation_id = "demoteAgent",
+    tag = "guild",
+    params(("id" = String, Path, description = "Knight UUID or slug")),
+    responses(
+        (status = 200, description = "Profile archived to profiles/.archived/; the knight is a default knight again", body = ChampionResponse),
+        (status = 409, description = "Not a champion, or on a run", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_demote_agent() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/guild/policy",
+    operation_id = "getGuildPolicy",
+    tag = "guild",
+    responses(
+        (status = 200, description = "Per-domain READ | APPROVE | AUTO of the shared MCP identity (default APPROVE)", body = GuildPolicy)
+    )
+)]
+pub async fn doc_get_guild_policy() {}
+
+#[utoipa::path(
+    put,
+    path = "/api/guild/policy",
+    operation_id = "updateGuildPolicy",
+    tag = "guild",
+    request_body = UpdateGuildPolicyRequest,
+    responses(
+        (status = 200, description = "The whole policy after the change", body = GuildPolicy)
+    )
+)]
+pub async fn doc_update_guild_policy() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/guild/council",
+    operation_id = "listCouncils",
+    tag = "guild",
+    params(("limit" = Option<i64>, Query, description = "Max councils (default 20)")),
+    responses(
+        (status = 200, description = "Recent councils, newest first", body = Vec<Council>)
+    )
+)]
+pub async fn doc_list_councils() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/guild/council",
+    operation_id = "createCouncil",
+    tag = "guild",
+    request_body = CreateCouncilRequest,
+    responses(
+        (status = 201, description = "The council, deliberating (its rounds run in the background)", body = CouncilDetail),
+        (status = 409, description = "A knight is paused", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_create_council() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/guild/council/{id}",
+    operation_id = "getCouncil",
+    tag = "guild",
+    params(("id" = Uuid, Path, description = "Council UUID")),
+    responses(
+        (status = 200, description = "The council with its members and turns", body = CouncilDetail)
+    )
+)]
+pub async fn doc_get_council() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/guild/council/{id}/round",
+    operation_id = "councilNextRound",
+    tag = "guild",
+    params(("id" = Uuid, Path, description = "Council UUID")),
+    responses(
+        (status = 200, description = "One more round started (or a council a restart left deliberating resumed)", body = CouncilDetail),
+        (status = 409, description = "Concluding, approved, or at the round limit", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_council_next_round() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/guild/council/{id}/conclude",
+    operation_id = "concludeCouncil",
+    tag = "guild",
+    params(("id" = Uuid, Path, description = "Council UUID")),
+    responses(
+        (status = 200, description = "Deliverables drafted by one chat completion (`deliverables`: [{agent_id, title, input}])", body = CouncilDetail),
+        (status = 409, description = "Still deliberating, or nobody spoke", body = ApiErrorBody),
+        (status = 502, description = "The gateway could not draft usable deliverables", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_conclude_council() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/guild/council/{id}/approve",
+    operation_id = "approveCouncil",
+    tag = "guild",
+    params(("id" = Uuid, Path, description = "Council UUID")),
+    request_body = ApproveCouncilRequest,
+    responses(
+        (status = 200, description = "Quests queued (source council) and minutes written to Reviews/Council/<date>-<slug>.md", body = ApproveCouncilResponse),
+        (status = 409, description = "Not waiting for approval", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_approve_council() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/sessions/{id}/recruit",
+    operation_id = "recruitFromGatewaySession",
+    tag = "hermes",
+    params(("id" = String, Path, description = "Gateway session id")),
+    request_body = RecruitRequest,
+    responses(
+        (status = 200, description = "new_knight: a drafted knight (not saved); hand_to: the quest continuing the session", body = RecruitResponse),
+        (status = 502, description = "The gateway could not draft a usable knight", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_recruit_from_gateway_session() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/runs/{run_id}/approval",
+    operation_id = "approveGatewayRun",
+    tag = "hermes",
+    params(
+        ("run_id" = String, Path, description = "Gateway run id (the run_id of a session chat stream)"),
+        ("profile" = Option<String>, Query, description = "knight-<slug>: the run is on that champion's profile (default: the main profile)")
+    ),
+    request_body = RunApprovalRequest,
+    responses(
+        (status = 200, description = "The gateway's answer to the approval (once | session | always | deny)", body = Value),
+        (status = 409, description = "The run has no pending approval", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_approve_gateway_run() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/runs/{run_id}/clarify",
+    operation_id = "clarifyGatewayRun",
+    tag = "hermes",
+    params(
+        ("run_id" = String, Path, description = "Gateway run id"),
+        ("profile" = Option<String>, Query, description = "knight-<slug> for a champion's run")
+    ),
+    request_body = RunClarifyRequest,
+    responses(
+        (status = 200, description = "The gateway's answer", body = Value)
+    )
+)]
+pub async fn doc_clarify_gateway_run() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/runs/{run_id}/stop",
+    operation_id = "stopGatewayRun",
+    tag = "hermes",
+    params(
+        ("run_id" = String, Path, description = "Gateway run id"),
+        ("profile" = Option<String>, Query, description = "knight-<slug> for a champion's run")
+    ),
+    responses(
+        (status = 200, description = "Stop requested (the gateway's answer, e.g. {status: stopping})", body = Value)
+    )
+)]
+pub async fn doc_stop_gateway_run() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/hermes/gateway/sessions",
+    operation_id = "listGatewaySessions",
+    tag = "hermes",
+    params(
+        ("source" = Option<String>, Query, description = "Gateway source: api_server, cli, telegram, ..."),
+        ("active_minutes" = Option<i64>, Query, description = "Only sessions active within N minutes"),
+        ("limit" = Option<i64>, Query, description = "Page size (default 50, max 200)"),
+        ("offset" = Option<i64>, Query, description = "Page offset"),
+        ("include_archived" = Option<bool>, Query, description = "Include sessions archived in the app")
+    ),
+    responses(
+        (status = 200, description = "Gateway sessions merged with app metadata", body = GatewaySessionList)
+    )
+)]
+pub async fn doc_list_gateway_sessions() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/sessions",
+    operation_id = "createGatewaySession",
+    tag = "hermes",
+    request_body = CreateGatewaySessionRequest,
+    responses(
+        (status = 201, description = "New gateway session", body = GatewaySessionView)
+    )
+)]
+pub async fn doc_create_gateway_session() {}
+
+#[utoipa::path(
+    patch,
+    path = "/api/hermes/gateway/sessions/{id}",
+    operation_id = "updateGatewaySession",
+    tag = "hermes",
+    params(("id" = String, Path, description = "Gateway session id")),
+    request_body = UpdateGatewaySessionRequest,
+    responses(
+        (status = 200, description = "Session after the update", body = GatewaySessionView)
+    )
+)]
+pub async fn doc_update_gateway_session() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/hermes/gateway/sessions/{id}",
+    operation_id = "deleteGatewaySession",
+    tag = "hermes",
+    params(("id" = String, Path, description = "Gateway session id")),
+    responses(
+        (status = 200, description = "Deleted in the gateway and in the app metadata", body = Value)
+    )
+)]
+pub async fn doc_delete_gateway_session() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/hermes/gateway/sessions/{id}/messages",
+    operation_id = "listGatewaySessionMessages",
+    tag = "hermes",
+    params(
+        ("id" = String, Path, description = "Gateway session id"),
+        ("limit" = Option<i64>, Query, description = "Max messages (gateway default 500)"),
+        ("offset" = Option<i64>, Query, description = "Offset"),
+        ("order" = Option<String>, Query, description = "oldest | latest")
+    ),
+    responses(
+        (status = 200, description = "The gateway's transcript page ({object, session_id, data, pagination})", body = Value)
+    )
+)]
+pub async fn doc_list_gateway_session_messages() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/sessions/{id}/fork",
+    operation_id = "forkGatewaySession",
+    tag = "hermes",
+    params(("id" = String, Path, description = "Gateway session id")),
+    request_body = ForkGatewaySessionRequest,
+    responses(
+        (status = 201, description = "The fork", body = GatewaySessionView)
+    )
+)]
+pub async fn doc_fork_gateway_session() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/hermes/gateway/sessions/{id}/chat/stream",
+    operation_id = "streamGatewaySessionChat",
+    tag = "hermes",
+    params(("id" = String, Path, description = "Gateway session id")),
+    request_body(content = Value, description = "{message, ...} forwarded to the gateway as is", content_type = "application/json"),
+    responses(
+        (status = 200, description = "The gateway's SSE as is: run.started, assistant.delta, tool.*, approval.request, assistant.completed, run.completed, done", content_type = "text/event-stream", body = String)
+    )
+)]
+pub async fn doc_stream_gateway_session_chat() {}
 
 #[utoipa::path(
     get,
@@ -1168,6 +1599,278 @@ pub async fn doc_get_game_asset_sheet() {}
     )
 )]
 pub async fn doc_generate_game_image() {}
+
+// =============================================================================
+// 6c. Character Gallery (looks of guild knights and visitors)
+// =============================================================================
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery",
+    operation_id = "listGalleryAssets",
+    tag = "gallery",
+    params(
+        ("kind" = Option<GalleryKind>, Query, description = "knight | visitor"),
+        ("status" = Option<GalleryReviewStatus>, Query, description = "pending | approved | rejected | retired"),
+        ("archetype" = Option<KnightArchetype>, Query, description = "Knight looks made for this archetype"),
+        ("look" = Option<VisitorLook>, Query, description = "Visitor looks of this kind"),
+        ("gender" = Option<KnightGender>, Query, description = "male | female")
+    ),
+    responses(
+        (status = 200, description = "Looks: AI ones first (newest first), then the 18 built-in placeholders; sheets at sheet_url (288x384), portraits at portrait_url (96x96)", body = Vec<GalleryAsset>),
+        (status = 400, description = "Unknown filter value", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_list_gallery_assets() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery/{id}",
+    operation_id = "getGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look (game asset) UUID")),
+    responses(
+        (status = 200, description = "The look and its raw AI images (sources)", body = GalleryAssetDetail),
+        (status = 404, description = "Unknown look", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_gallery_asset() {}
+
+#[utoipa::path(
+    patch,
+    path = "/api/gallery/{id}",
+    operation_id = "updateGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look UUID")),
+    request_body = UpdateGalleryAssetRequest,
+    responses(
+        (status = 200, description = "Renamed / retagged look", body = GalleryAssetDetail),
+        (status = 400, description = "Name not 1-60 characters, more than 12 tags or a tag over 32 characters", body = ApiErrorBody),
+        (status = 404, description = "Unknown look", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_update_gallery_asset() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/gallery/{id}",
+    operation_id = "deleteGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look UUID")),
+    responses(
+        (status = 204, description = "Deleted (with its raw images)"),
+        (status = 404, description = "Unknown look", body = ApiErrorBody),
+        (status = 409, description = "A built-in placeholder, still being generated, or worn by knights", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_delete_gallery_asset() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery/{id}/portrait.png",
+    operation_id = "getGalleryPortrait",
+    tag = "gallery",
+    params(
+        ("id" = Uuid, Path, description = "Look UUID"),
+        ("v" = Option<String>, Query, description = "Cache buster (updated_at, epoch milliseconds); ignored by the server")
+    ),
+    responses(
+        (status = 200, description = "96x96 portrait PNG (Cache-Control: no-cache, ETag)", content_type = "image/png", body = PngBytes),
+        (status = 304, description = "Not modified"),
+        (status = 404, description = "Unknown look or no portrait yet", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_gallery_portrait() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery/{id}/sources/{file}",
+    operation_id = "getGallerySource",
+    tag = "gallery",
+    params(
+        ("id" = Uuid, Path, description = "Look UUID"),
+        ("file" = String, Path, description = "reference.png, portrait.png or pose:<name>.png")
+    ),
+    responses(
+        (status = 200, description = "A raw AI image as the model returned it (usually PNG)", content_type = "image/png", body = PngBytes),
+        (status = 304, description = "Not modified"),
+        (status = 404, description = "Unknown look or image", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_gallery_source() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/{id}/approve",
+    operation_id = "approveGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look UUID")),
+    responses(
+        (status = 200, description = "Approved (a look generated for a knight now dresses that knight)", body = GalleryAssetDetail),
+        (status = 404, description = "Unknown look", body = ApiErrorBody),
+        (status = 409, description = "Still being generated", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_approve_gallery_asset() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/{id}/reject",
+    operation_id = "rejectGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look UUID")),
+    responses(
+        (status = 200, description = "Rejected", body = GalleryAssetDetail),
+        (status = 409, description = "Still being generated", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_reject_gallery_asset() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/{id}/retire",
+    operation_id = "retireGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look UUID")),
+    responses(
+        (status = 200, description = "Retired (no longer worn or offered; approve brings it back)", body = GalleryAssetDetail),
+        (status = 409, description = "Still being generated", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_retire_gallery_asset() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/{id}/poses/{pose}/regenerate",
+    operation_id = "regenerateGalleryPose",
+    tag = "gallery",
+    params(
+        ("id" = Uuid, Path, description = "Look UUID"),
+        ("pose" = String, Path, description = "portrait, walk_se, walk_ne, work, kneel, sleep or victory")
+    ),
+    request_body(content = RegenerateGalleryPoseRequest, description = "Optional extra direction"),
+    responses(
+        (status = 200, description = "Redrawn from the reference, re-pixelated and saved (one pose generation used; past the allowance one credit buys 16 more)", body = GalleryAssetDetail),
+        (status = 400, description = "Unknown pose or notes over 500 characters", body = ApiErrorBody),
+        (status = 402, description = "insufficient_credits: the allowance is used up and there is no credit left", body = ApiErrorBody),
+        (status = 409, description = "A built-in placeholder, no reference image, or still being generated", body = ApiErrorBody),
+        (status = 422, description = "The new image could not be pixelated (the look is unchanged)", body = ApiErrorBody),
+        (status = 429, description = "daily_limit: NANOBANANA_DAILY_LIMIT reached (Retry-After)", body = ApiErrorBody),
+        (status = 502, description = "upstream: the image provider failed", body = ApiErrorBody),
+        (status = 503, description = "not_configured: NANOBANANA_API is unset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_regenerate_gallery_pose() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/{id}/repixelate",
+    operation_id = "repixelateGalleryAsset",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Look UUID")),
+    request_body = RepixelateGalleryRequest,
+    responses(
+        (status = 200, description = "The sheet and portrait from the raw images with these settings (data URLs); saved unless dry_run", body = RepixelateGalleryResponse),
+        (status = 409, description = "No raw AI images (built-in placeholders) or still being generated", body = ApiErrorBody),
+        (status = 422, description = "The reference can't be cut out with these settings", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_repixelate_gallery_asset() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery/credits",
+    operation_id = "getGalleryCredits",
+    tag = "gallery",
+    responses(
+        (status = 200, description = "Balance, the last 100 changes, and the image model's daily limit", body = GalleryCredits)
+    )
+)]
+pub async fn doc_get_gallery_credits() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/credits",
+    operation_id = "addGalleryCredits",
+    tag = "gallery",
+    request_body = AddGalleryCreditsRequest,
+    responses(
+        (status = 200, description = "Credits added (1 credit = 1 character with 16 pose generations)", body = GalleryCredits),
+        (status = 400, description = "add must be 1-1000", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_add_gallery_credits() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery/jobs",
+    operation_id = "listGalleryJobs",
+    tag = "gallery",
+    params(("status" = Option<GalleryJobStatus>, Query, description = "queued | running | done | failed | cancelled")),
+    responses(
+        (status = 200, description = "Open jobs first, then the newest (at most 100); live updates arrive as gallery_job_updated events on /api/events/stream", body = Vec<GalleryJob>)
+    )
+)]
+pub async fn doc_list_gallery_jobs() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/gallery/jobs",
+    operation_id = "createGalleryJobs",
+    tag = "gallery",
+    request_body = CreateGalleryJobsRequest,
+    responses(
+        (status = 201, description = "One queued job per character, one credit reserved each (refunded if the job fails or is cancelled)", body = CreateGalleryJobsResponse),
+        (status = 400, description = "Invalid count, kind / archetype / look mix, crest colour or style notes", body = ApiErrorBody),
+        (status = 402, description = "insufficient_credits", body = ApiErrorBody),
+        (status = 404, description = "Unknown assign_to_agent_id", body = ApiErrorBody),
+        (status = 503, description = "not_configured: NANOBANANA_API is unset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_create_gallery_jobs() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/gallery/jobs/{id}",
+    operation_id = "getGalleryJob",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Job UUID")),
+    responses(
+        (status = 200, description = "The job", body = GalleryJob),
+        (status = 404, description = "Unknown job", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_gallery_job() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/gallery/jobs/{id}",
+    operation_id = "cancelGalleryJob",
+    tag = "gallery",
+    params(("id" = Uuid, Path, description = "Job UUID")),
+    responses(
+        (status = 200, description = "Cancelled (its credit is refunded)", body = GalleryJob),
+        (status = 404, description = "Unknown job", body = ApiErrorBody),
+        (status = 409, description = "Only queued jobs can be cancelled", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_cancel_gallery_job() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/agents/{id}/look",
+    operation_id = "setAgentLook",
+    tag = "gallery",
+    params(("id" = String, Path, description = "Knight UUID or slug")),
+    request_body = SetAgentLookRequest,
+    responses(
+        (status = 200, description = "The knight wears the look (sprite_asset_id and portrait_asset_id); null asset_id restores its placeholder", body = AgentWithTelemetry),
+        (status = 400, description = "A visitor look", body = ApiErrorBody),
+        (status = 404, description = "Unknown knight or look", body = ApiErrorBody),
+        (status = 409, description = "The look is not approved", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_set_agent_look() {}
 
 // =============================================================================
 // 7. Todos, Projects & Focus Timer (F13)
@@ -2635,6 +3338,37 @@ pub async fn doc_create_portfolio_snapshot() {}
         doc_delete_agent,
         doc_list_runs_for_agent,
         doc_dispatch_agent,
+        doc_get_guild_state,
+        doc_list_quests,
+        doc_update_quest,
+        doc_create_agent_quest,
+        doc_stop_agent_run,
+        doc_steer_agent_run,
+        doc_approve_agent_run,
+        doc_clarify_agent_run,
+        doc_stream_agent_run,
+        doc_fire_webhook_trigger,
+        doc_promote_agent,
+        doc_demote_agent,
+        doc_get_guild_policy,
+        doc_update_guild_policy,
+        doc_list_councils,
+        doc_create_council,
+        doc_get_council,
+        doc_council_next_round,
+        doc_conclude_council,
+        doc_approve_council,
+        doc_recruit_from_gateway_session,
+        doc_approve_gateway_run,
+        doc_clarify_gateway_run,
+        doc_stop_gateway_run,
+        doc_list_gateway_sessions,
+        doc_create_gateway_session,
+        doc_update_gateway_session,
+        doc_delete_gateway_session,
+        doc_list_gateway_session_messages,
+        doc_fork_gateway_session,
+        doc_stream_gateway_session_chat,
         doc_list_agent_triggers,
         doc_create_agent_trigger,
         doc_update_agent_trigger,
@@ -2659,6 +3393,25 @@ pub async fn doc_create_portfolio_snapshot() {}
         doc_delete_game_asset,
         doc_get_game_asset_sheet,
         doc_generate_game_image,
+        // 6c. Character Gallery
+        doc_list_gallery_assets,
+        doc_get_gallery_asset,
+        doc_update_gallery_asset,
+        doc_delete_gallery_asset,
+        doc_get_gallery_portrait,
+        doc_get_gallery_source,
+        doc_approve_gallery_asset,
+        doc_reject_gallery_asset,
+        doc_retire_gallery_asset,
+        doc_regenerate_gallery_pose,
+        doc_repixelate_gallery_asset,
+        doc_get_gallery_credits,
+        doc_add_gallery_credits,
+        doc_list_gallery_jobs,
+        doc_create_gallery_jobs,
+        doc_get_gallery_job,
+        doc_cancel_gallery_job,
+        doc_set_agent_look,
         // 7. Todos, Projects & Focus Timer
         doc_list_projects,
         doc_create_project,
@@ -2787,6 +3540,56 @@ pub async fn doc_create_portfolio_snapshot() {}
             AgentRunFilter,
             TurnOrderQueueItem,
             AgentQueueResponse,
+            KnightGender,
+            // guild.rs
+            QuestStatus,
+            QuestSource,
+            AgentQuest,
+            CreateQuestRequest,
+            UpdateQuestRequest,
+            QuestListQuery,
+            EnqueueQuestResponse,
+            SteerRunRequest,
+            RunApprovalRequest,
+            RunClarifyRequest,
+            RunControlResponse,
+            KnightActivityKind,
+            SessionMeta,
+            GatewaySessionView,
+            GatewaySessionList,
+            GatewaySessionsQuery,
+            CreateGatewaySessionRequest,
+            UpdateGatewaySessionRequest,
+            ForkGatewaySessionRequest,
+            GuildKnightState,
+            GuildRunBrief,
+            GuildKnight,
+            VisitorLook,
+            GuildVisitor,
+            GuildCapacity,
+            GuildState,
+            GuildPolicy,
+            UpdateGuildPolicyRequest,
+            McpIdentityKind,
+            ShrineItemKind,
+            ShrineItem,
+            GuildPendingCounts,
+            PromoteAgentRequest,
+            ChampionResponse,
+            CouncilStatus,
+            CouncilTurnStatus,
+            CreateCouncilRequest,
+            CouncilDeliverable,
+            Council,
+            CouncilTurn,
+            CouncilMember,
+            CouncilDetail,
+            ApproveCouncilRequest,
+            ApproveCouncilResponse,
+            RecruitMode,
+            RecruitRequest,
+            RecruitDraft,
+            RecruitResponse,
             // auth.rs (12)
             GatewayHealthMode,
             HealthStatusResponse,
@@ -2885,6 +3688,32 @@ pub async fn doc_create_portfolio_snapshot() {}
             GameGeneratePose,
             GenerateGameImageRequest,
             GenerateGameImageResponse,
+            // gallery.rs (25)
+            GalleryKind,
+            GalleryReviewStatus,
+            GalleryGenderChoice,
+            GalleryPose,
+            GalleryPixelParams,
+            GalleryPixelParamsPatch,
+            GalleryAssetUser,
+            GalleryAsset,
+            GallerySource,
+            GalleryAssetDetail,
+            UpdateGalleryAssetRequest,
+            RegenerateGalleryPoseRequest,
+            RepixelateGalleryRequest,
+            RepixelateGalleryResponse,
+            GalleryCreditReason,
+            GalleryCreditLogEntry,
+            GalleryCredits,
+            AddGalleryCreditsRequest,
+            GalleryJobStatus,
+            GalleryJobParams,
+            GalleryJobProgress,
+            GalleryJob,
+            CreateGalleryJobsRequest,
+            CreateGalleryJobsResponse,
+            SetAgentLookRequest,
             // goals.rs (26)
             CycleStatus,
             GoalPillar,

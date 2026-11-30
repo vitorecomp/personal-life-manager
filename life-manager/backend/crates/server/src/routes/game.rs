@@ -39,7 +39,7 @@ fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8], empty: Option<T>) -> 
     parse_body_as(body, empty, "game asset request")
 }
 
-fn parse_body_as<T: serde::de::DeserializeOwned>(
+pub(super) fn parse_body_as<T: serde::de::DeserializeOwned>(
     body: &[u8],
     empty: Option<T>,
     what: &str,
@@ -137,7 +137,7 @@ async fn handle_get_game_asset_sheet(
 }
 
 /// Whether `If-None-Match` lists `etag` (weak comparison, as RFC 9110 asks for GET) or is `*`.
-fn if_none_match_hits(headers: &HeaderMap, etag: &str) -> bool {
+pub(super) fn if_none_match_hits(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -178,7 +178,7 @@ async fn handle_generate_game_image(
     }
 }
 
-fn generate_error_response(err: &GenerateError) -> Response {
+pub(super) fn generate_error_response(err: &GenerateError) -> Response {
     let status = StatusCode::from_u16(err.status_code()).unwrap_or(StatusCode::BAD_GATEWAY);
     let body = Json(json!({ "error": err.code(), "message": err.message() }));
     match err {

@@ -279,6 +279,12 @@ pub fn decode_input_image(field: &str, raw: &str) -> Result<InputImage, Generate
     Ok(InputImage { mime, bytes })
 }
 
+/// An image the server already holds (a stored AI image) as an attachment; `None` unless it is a
+/// PNG or a JPEG.
+pub fn input_image(bytes: Vec<u8>) -> Option<InputImage> {
+    sniff_input_mime(&bytes).map(|mime| InputImage { mime, bytes })
+}
+
 /// The look every generated image must have, appended to every prompt.
 const STYLE_RULES: &str = "Show the full body in side view, facing LEFT (looking toward the left \
 edge of the image), centered with a small margin, on a plain flat solid magenta (#FF00FF) \
@@ -763,6 +769,33 @@ impl MonsterGenerator {
         req: &GenerateGameImageRequest,
     ) -> Result<GenerateGameImageResponse, GenerateError> {
         let plan = plan_generation(req)?;
+        let what = match plan.pose {
+            Some(pose) => format!("pose {}", pose.as_str()),
+            None => "reference".to_string(),
+        };
+        let (image, remaining) = self
+            .generate_image(&what, &plan.prompt, plan.image.as_ref())
+            .await?;
+        Ok(GenerateGameImageResponse {
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+            mime: image.mime,
+            model: self.config.model.clone(),
+            step: plan.step,
+            pose: plan.pose,
+            remaining_today: remaining,
+        })
+    }
+
+    /// One image from a prompt the server built (`/api/game/generate`, the character gallery),
+    /// with an optional attached image: the configuration (503) and the daily limit (429, shared
+    /// by every caller in this process) are checked first; a failure (502) gives its slot back.
+    /// Returns the image and the generations left today. `what` names it in the logs.
+    pub async fn generate_image(
+        &self,
+        what: &str,
+        prompt: &str,
+        image: Option<&InputImage>,
+    ) -> Result<(GeneratedImage, u32), GenerateError> {
         let Some(key) = self
             .config
             .api_key
@@ -780,10 +813,6 @@ impl MonsterGenerator {
                     limit,
                     retry_after_secs: seconds_until_next_utc_day(),
                 })?;
-        let what = match plan.pose {
-            Some(pose) => format!("pose {}", pose.as_str()),
-            None => "reference".to_string(),
-        };
         let started = Instant::now();
         let count = self.endpoints.len();
         let first = self.preferred.load(Ordering::Relaxed) % count;
@@ -791,7 +820,7 @@ impl MonsterGenerator {
         for attempt in 0..count {
             let index = (first + attempt) % count;
             let url = &self.endpoints[index];
-            match self.request_image(url, key, &plan).await {
+            match self.request_image(url, key, prompt, image).await {
                 Ok(image) => {
                     if attempt > 0 {
                         self.preferred.store(index, Ordering::Relaxed);
@@ -809,14 +838,7 @@ impl MonsterGenerator {
                         host_of(url),
                         started.elapsed().as_millis()
                     );
-                    return Ok(GenerateGameImageResponse {
-                        png_base64: base64::engine::general_purpose::STANDARD.encode(&image.bytes),
-                        mime: image.mime,
-                        model: self.config.model.clone(),
-                        step: plan.step,
-                        pose: plan.pose,
-                        remaining_today: remaining,
-                    });
+                    return Ok((image, remaining));
                 }
                 Err(failure) => {
                     let message = scrub_secret(&failure.message, key);
@@ -858,9 +880,10 @@ impl MonsterGenerator {
         &self,
         url: &str,
         key: &str,
-        plan: &GenerationPlan,
+        prompt: &str,
+        image: Option<&InputImage>,
     ) -> Result<GeneratedImage, CallFailure> {
-        let body = generate_content_body(&plan.prompt, plan.image.as_ref());
+        let body = generate_content_body(prompt, image);
         let mut resp = self
             .http
             .post(url)

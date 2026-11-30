@@ -19,6 +19,17 @@ use crate::{
     internal::{SERVICE_TOKEN_PREFIX, ServiceToken},
 };
 
+/// Prefix of the MCP tokens Hermes presents on `/mcp`: the shared identity's (`PLM_MCP_TOKEN`, the
+/// main Hermes profile) and each champion knight's own. The `/mcp` handler authenticates them (it
+/// knows the shared token and the champions' hashes), so [`auth_middleware`] lets them through on
+/// `/mcp` only; anywhere else they are malformed credentials.
+pub const MCP_TOKEN_PREFIX: &str = "plm_mcp_";
+
+/// Whether `path` is the MCP endpoint (`/mcp`).
+pub fn is_mcp_path(path: &str) -> bool {
+    path == "/mcp" || path.starts_with("/mcp/")
+}
+
 /// Compute lowercase 64-character SHA-256 hex digest of an input string.
 pub fn sha256_hex(input: &str) -> String {
     let digest = Sha256::digest(input.as_bytes());
@@ -251,6 +262,15 @@ pub async fn auth_middleware(
 
     let (token_opt, explicit_auth_supplied) =
         extract_bearer_or_cookie_or_query_token(req.headers(), req.uri());
+
+    // 1b. An MCP token on `/mcp`: the MCP handler verifies it (and answers 401 when it is unknown).
+    if is_mcp_path(&path)
+        && token_opt
+            .as_deref()
+            .is_some_and(|t| strip_bearer(t).starts_with(MCP_TOKEN_PREFIX))
+    {
+        return next.run(req).await;
+    }
 
     // 2. If an explicit `Authorization: Bearer ...` or `?token=...` was supplied on ANY `/api/*` or `/mcp`
     // route, verify it immediately and reject invalid/malformed/revoked tokens with `401 Unauthorized`.

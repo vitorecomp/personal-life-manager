@@ -87,6 +87,216 @@
         }
       }
     },
+    "/api/agent-runs/{run_id}/approval": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "approveAgentRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Agent run UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Answer to the run's approval.request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunControlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent-runs/{run_id}/clarify": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "clarifyAgentRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Agent run UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunClarifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Answer to the run's clarify.request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunControlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent-runs/{run_id}/steer": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "steerAgentRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Agent run UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteerRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Message injected into the running turn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunControlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent-runs/{run_id}/stop": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "stopAgentRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Agent run UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stop requested on the gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunControlResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run has ended or never reached the gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent-runs/{run_id}/stream": {
+      "get": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "streamAgentRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Agent run UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "last_seq",
+            "in": "query",
+            "description": "Resume after this sequence number (or the Last-Event-ID header)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE: the gateway's run events (`id: N`, `data: {event, run_id, timestamp, ..., seq}`), or one `run.snapshot` event when the gateway has no stream for the run",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agents": {
       "get": {
         "tags": [
@@ -151,6 +361,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentQueueResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/triggers/{id}/webhook": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "fireWebhookTrigger",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook trigger UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Webhook-Secret",
+            "in": "header",
+            "description": "The trigger's shared secret",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Any payload; appended to the quest input",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Quest queued (and started when possible)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnqueueQuestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -255,6 +527,47 @@
         }
       }
     },
+    "/api/agents/{id}/demote": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "demoteAgent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Knight UUID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile archived to profiles/.archived/; the knight is a default knight again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChampionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a champion, or on a run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agents/{id}/dispatch": {
       "post": {
         "tags": [
@@ -284,11 +597,205 @@
         },
         "responses": {
           "200": {
-            "description": "Executed live or dry-run Knight dispatch",
+            "description": "Dry run, or a live run that started (it proceeds on the gateway; follow it with /api/agent-runs/{id} or its stream)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Live dispatch queued: the knight is busy or the gateway is full or down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnqueueQuestResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The knight is paused (disabled, in the barracks, or out of budget)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/{id}/look": {
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "setAgentLook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Knight UUID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgentLookRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The knight wears the look (sprite_asset_id and portrait_asset_id); null asset_id restores its placeholder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWithTelemetry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A visitor look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown knight or look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The look is not approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/{id}/promote": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "promoteAgent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Knight UUID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional: `{rotate_token: true}` issues a new MCP token for a champion",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteAgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Champion profile provisioned (`provisioned`), rewritten (`refreshed`) or given a new MCP token (`rotated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChampionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Champions are not configured (HERMES_PROFILES_DIR, the main model)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/{id}/quests": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "createAgentQuest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Knight UUID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Queued quest, with its run when it could start at once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnqueueQuestResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The knight is paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -2624,6 +3131,911 @@
         }
       }
     },
+    "/api/gallery": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "listGalleryAssets",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "knight | visitor",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GalleryKind"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "pending | approved | rejected | retired",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GalleryReviewStatus"
+            }
+          },
+          {
+            "name": "archetype",
+            "in": "query",
+            "description": "Knight looks made for this archetype",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/KnightArchetype"
+            }
+          },
+          {
+            "name": "look",
+            "in": "query",
+            "description": "Visitor looks of this kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VisitorLook"
+            }
+          },
+          {
+            "name": "gender",
+            "in": "query",
+            "description": "male | female",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/KnightGender"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Looks: AI ones first (newest first), then the 18 built-in placeholders; sheets at sheet_url (288x384), portraits at portrait_url (96x96)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GalleryAsset"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown filter value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/credits": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "getGalleryCredits",
+        "responses": {
+          "200": {
+            "description": "Balance, the last 100 changes, and the image model's daily limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryCredits"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "addGalleryCredits",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddGalleryCreditsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Credits added (1 credit = 1 character with 16 pose generations)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryCredits"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "add must be 1-1000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/jobs": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "listGalleryJobs",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "queued | running | done | failed | cancelled",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GalleryJobStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open jobs first, then the newest (at most 100); live updates arrive as gallery_job_updated events on /api/events/stream",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GalleryJob"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "createGalleryJobs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGalleryJobsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "One queued job per character, one credit reserved each (refunded if the job fails or is cancelled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateGalleryJobsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid count, kind / archetype / look mix, crest colour or style notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_credits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown assign_to_agent_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_configured: NANOBANANA_API is unset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/jobs/{id}": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "getGalleryJob",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryJob"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "cancelGalleryJob",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled (its credit is refunded)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryJob"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Only queued jobs can be cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "getGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look (game asset) UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The look and its raw AI images (sources)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryAssetDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "deleteGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted (with its raw images)"
+          },
+          "404": {
+            "description": "Unknown look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A built-in placeholder, still being generated, or worn by knights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "updateGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGalleryAssetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed / retagged look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryAssetDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Name not 1-60 characters, more than 12 tags or a tag over 32 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/approve": {
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "approveGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved (a look generated for a knight now dresses that knight)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryAssetDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown look",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Still being generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/portrait.png": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "getGalleryPortrait",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "Cache buster (updated_at, epoch milliseconds); ignored by the server",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "96x96 portrait PNG (Cache-Control: no-cache, ETag)",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/PngBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "404": {
+            "description": "Unknown look or no portrait yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/poses/{pose}/regenerate": {
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "regenerateGalleryPose",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pose",
+            "in": "path",
+            "description": "portrait, walk_se, walk_ne, work, kneel, sleep or victory",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional extra direction",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegenerateGalleryPoseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Redrawn from the reference, re-pixelated and saved (one pose generation used; past the allowance one credit buys 16 more)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryAssetDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown pose or notes over 500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_credits: the allowance is used up and there is no credit left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A built-in placeholder, no reference image, or still being generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The new image could not be pixelated (the look is unchanged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "daily_limit: NANOBANANA_DAILY_LIMIT reached (Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "upstream: the image provider failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_configured: NANOBANANA_API is unset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/reject": {
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "rejectGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryAssetDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Still being generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/repixelate": {
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "repixelateGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepixelateGalleryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The sheet and portrait from the raw images with these settings (data URLs); saved unless dry_run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepixelateGalleryResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No raw AI images (built-in placeholders) or still being generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The reference can't be cut out with these settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/retire": {
+      "post": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "retireGalleryAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retired (no longer worn or offered; approve brings it back)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryAssetDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Still being generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gallery/{id}/sources/{file}": {
+      "get": {
+        "tags": [
+          "gallery"
+        ],
+        "operationId": "getGallerySource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Look UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "reference.png, portrait.png or pose:<name>.png",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A raw AI image as the model returned it (usually PNG)",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/PngBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "404": {
+            "description": "Unknown look or image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/game/assets": {
       "get": {
         "tags": [
@@ -3535,6 +4947,325 @@
         }
       }
     },
+    "/api/guild/council": {
+      "get": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "listCouncils",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Max councils (default 20)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent councils, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Council"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "createCouncil",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCouncilRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The council, deliberating (its rounds run in the background)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouncilDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A knight is paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/guild/council/{id}": {
+      "get": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "getCouncil",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Council UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The council with its members and turns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouncilDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/guild/council/{id}/approve": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "approveCouncil",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Council UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveCouncilRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Quests queued (source council) and minutes written to Reviews/Council/<date>-<slug>.md",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveCouncilResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not waiting for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/guild/council/{id}/conclude": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "concludeCouncil",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Council UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deliverables drafted by one chat completion (`deliverables`: [{agent_id, title, input}])",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouncilDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Still deliberating, or nobody spoke",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The gateway could not draft usable deliverables",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/guild/council/{id}/round": {
+      "post": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "councilNextRound",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Council UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One more round started (or a council a restart left deliberating resumed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouncilDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concluding, approved, or at the round limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/guild/policy": {
+      "get": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "getGuildPolicy",
+        "responses": {
+          "200": {
+            "description": "Per-domain READ | APPROVE | AUTO of the shared MCP identity (default APPROVE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuildPolicy"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "updateGuildPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGuildPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The whole policy after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuildPolicy"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/guild/state": {
+      "get": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "getGuildState",
+        "responses": {
+          "200": {
+            "description": "Knights (derived state, current run, budget), quest board, visitors, capacity, policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuildState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -3608,6 +5339,506 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HermesStreamEvent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/runs/{run_id}/approval": {
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "approveGatewayRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Gateway run id (the run_id of a session chat stream)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "description": "knight-<slug>: the run is on that champion's profile (default: the main profile)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The gateway's answer to the approval (once | session | always | deny)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "409": {
+            "description": "The run has no pending approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/runs/{run_id}/clarify": {
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "clarifyGatewayRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Gateway run id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "description": "knight-<slug> for a champion's run",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunClarifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The gateway's answer",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/runs/{run_id}/stop": {
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "stopGatewayRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Gateway run id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "description": "knight-<slug> for a champion's run",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stop requested (the gateway's answer, e.g. {status: stopping})",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/sessions": {
+      "get": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "listGatewaySessions",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Gateway source: api_server, cli, telegram, ...",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "active_minutes",
+            "in": "query",
+            "description": "Only sessions active within N minutes",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (default 50, max 200)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Page offset",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "include_archived",
+            "in": "query",
+            "description": "Include sessions archived in the app",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gateway sessions merged with app metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewaySessionList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "createGatewaySession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGatewaySessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "New gateway session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewaySessionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "deleteGatewaySession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Gateway session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted in the gateway and in the app metadata",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "updateGatewaySession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Gateway session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGatewaySessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Session after the update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewaySessionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/sessions/{id}/chat/stream": {
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "streamGatewaySessionChat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Gateway session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "{message, ...} forwarded to the gateway as is",
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The gateway's SSE as is: run.started, assistant.delta, tool.*, approval.request, assistant.completed, run.completed, done",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/sessions/{id}/fork": {
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "forkGatewaySession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Gateway session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForkGatewaySessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The fork",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewaySessionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/sessions/{id}/messages": {
+      "get": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "listGatewaySessionMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Gateway session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Max messages (gateway default 500)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "oldest | latest",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gateway's transcript page ({object, session_id, data, pagination})",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hermes/gateway/sessions/{id}/recruit": {
+      "post": {
+        "tags": [
+          "hermes"
+        ],
+        "operationId": "recruitFromGatewaySession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Gateway session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecruitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "new_knight: a drafted knight (not saved); hand_to: the quest continuing the session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The gateway could not draft a usable knight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -4307,6 +6538,112 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quests": {
+      "get": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "listQuests",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "queued (default) | dispatched | cancelled",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/QuestStatus"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "description": "Only this knight's quests",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Max quests (default 200)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quests in board order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentQuest"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quests/{id}": {
+      "patch": {
+        "tags": [
+          "guild"
+        ],
+        "operationId": "updateQuest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Quest UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Reordered, retitled or cancelled queued quest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentQuest"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The quest is no longer queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
               }
             }
           }
@@ -6145,6 +8482,21 @@
           }
         }
       },
+      "AddGalleryCreditsRequest": {
+        "type": "object",
+        "description": "`POST /api/gallery/credits`.",
+        "required": [
+          "add"
+        ],
+        "properties": {
+          "add": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1-1000."
+          }
+        },
+        "additionalProperties": false
+      },
       "Agent": {
         "type": "object",
         "required": [
@@ -6165,6 +8517,13 @@
           "updated_at"
         ],
         "properties": {
+          "briefing": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extra standing instructions appended to the SOUL prompt."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -6174,6 +8533,10 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "gender": {
+            "$ref": "#/components/schemas/KnightGender",
+            "description": "How the guild draws the knight."
           },
           "grid_pos": {
             "$ref": "#/components/schemas/KnightGridPos"
@@ -6187,6 +8550,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_champion": {
+            "type": "boolean",
+            "description": "A champion runs on its own Hermes profile (`hermes_profile`, `knight-<slug>`) with its own\nMCP identity; a default knight shares the main profile."
           },
           "is_mastermind_member": {
             "type": "boolean"
@@ -6202,8 +8569,23 @@
           "name": {
             "type": "string"
           },
+          "portrait_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`game_assets` rows (kind `knight`) for the portrait and the sprite sheet."
+          },
           "slug": {
             "type": "string"
+          },
+          "sprite_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "sprite_sheet_id": {
             "type": [
@@ -6222,6 +8604,116 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "AgentQuest": {
+        "type": "object",
+        "description": "One quest on the board (`agent_quests`), with its knight's slug and name.",
+        "required": [
+          "id",
+          "agent_id",
+          "agent_slug",
+          "agent_name",
+          "title",
+          "input",
+          "position",
+          "status",
+          "source",
+          "attempts",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "agent_slug": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Failed start attempts (gateway busy or unreachable)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dispatched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input": {
+            "type": "string",
+            "description": "The prompt sent to the gateway as the run's `input`."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last start attempt didn't happen (`gateway at capacity`, `knight paused`, ...)."
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Earliest next start attempt after a refusal (backoff)."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Order on the board among queued quests (lower runs first)."
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The run that carries the quest out, once dispatched."
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Gateway session to continue (`None`: the knight's latest live session)."
+          },
+          "source": {
+            "$ref": "#/components/schemas/QuestSource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QuestStatus"
+          },
+          "title": {
+            "type": "string",
+            "description": "Short label (the input's first line unless given)."
+          },
+          "trigger_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -6273,6 +8765,26 @@
             ],
             "format": "date-time"
           },
+          "gateway_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Hermes profile the run went to (`None`: the main profile)."
+          },
+          "gateway_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The gateway's run id (`run_<hex>`) and transcript (`session_id`)."
+          },
+          "gateway_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hermes_session_key": {
             "type": [
               "string",
@@ -6290,9 +8802,35 @@
           "is_dry_run": {
             "type": "boolean"
           },
+          "last_event_seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Last gateway event sequence number applied (resume point of the follower)."
+          },
+          "output_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The final answer (`run.completed.output`)."
+          },
           "output_tokens": {
             "type": "integer",
             "format": "int32"
+          },
+          "pending_approval": {
+            "description": "The open `approval.request` / `clarify.request` event while the run waits on the operator."
+          },
+          "quest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The quest this run carries out (`agent_quests`), if any."
           },
           "started_at": {
             "type": "string",
@@ -6308,6 +8846,10 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -6348,11 +8890,16 @@
       },
       "AgentRunStatus": {
         "type": "string",
+        "description": "A knight run's status: the Hermes gateway's run statuses (`GET /v1/runs/{id}`). Dry runs end\n`completed` at once. The pre-gateway names (`succeeded`, `awaiting_approval`) are still accepted\non input (filters) and were renamed in the database by migration 0007.",
         "enum": [
+          "queued",
           "running",
-          "awaiting_approval",
-          "succeeded",
-          "failed"
+          "waiting_for_approval",
+          "stopping",
+          "completed",
+          "failed",
+          "cancelled",
+          "interrupted"
         ]
       },
       "AgentTrigger": {
@@ -6624,6 +9171,26 @@
           },
           {
             "type": "object",
+            "description": "402: not enough character gallery credits.",
+            "required": [
+              "message",
+              "error"
+            ],
+            "properties": {
+              "error": {
+                "type": "string",
+                "enum": [
+                  "insufficient_credits"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "402: not enough character gallery credits."
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "message",
               "error"
@@ -6764,6 +9331,52 @@
           "approved",
           "rejected"
         ]
+      },
+      "ApproveCouncilRequest": {
+        "type": "object",
+        "description": "`POST /api/guild/council/{id}/approve`.",
+        "properties": {
+          "deliverables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CouncilDeliverable"
+            },
+            "description": "The deliverables to turn into quests (as drafted or edited; empty: minutes only)."
+          }
+        }
+      },
+      "ApproveCouncilResponse": {
+        "type": "object",
+        "required": [
+          "council",
+          "quests",
+          "errors"
+        ],
+        "properties": {
+          "council": {
+            "$ref": "#/components/schemas/CouncilDetail"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Deliverables that could not become quests (knight paused, ...), or the minutes that could\nnot be written."
+          },
+          "minutes_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Vault path of the minutes (`Reviews/Council/<date>-<slug>.md`)."
+          },
+          "quests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnqueueQuestResponse"
+            }
+          }
+        }
       },
       "ArenaZone": {
         "type": "string",
@@ -7267,6 +9880,44 @@
           }
         }
       },
+      "ChampionResponse": {
+        "type": "object",
+        "description": "What a promote / demote did.",
+        "required": [
+          "agent",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`provisioned` | `refreshed` | `rotated` | `demoted`."
+          },
+          "agent": {
+            "$ref": "#/components/schemas/AgentWithTelemetry"
+          },
+          "archived_as": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The archive folder (`.archived/knight-<slug>-<timestamp>`) a demote (or a re-provision over a\nleftover folder) moved the profile to."
+          },
+          "hermes_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The knight's Hermes profile (`knight-<slug>`) while it is a champion."
+          },
+          "mcp_server_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The MCP server name in the profile's config.yaml (`plm`, then `plm_v2`, ... after rotations)."
+          }
+        }
+      },
       "ChatStreamRequest": {
         "type": "object",
         "required": [
@@ -7482,6 +10133,281 @@
             "format": "date-time"
           }
         }
+      },
+      "Council": {
+        "type": "object",
+        "description": "`guild_councils` row.",
+        "required": [
+          "id",
+          "topic",
+          "agent_ids",
+          "rounds_planned",
+          "rounds_done",
+          "status",
+          "quest_ids",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "agent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "concluded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deliverables": {
+            "description": "The drafted (then approved) deliverables."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minutes_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Vault path of the minutes (`Reviews/Council/<date>-<slug>.md`), once approved."
+          },
+          "quest_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Quests queued on approval."
+          },
+          "rounds_done": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rounds_planned": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CouncilStatus"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CouncilDeliverable": {
+        "type": "object",
+        "description": "One quest the council proposes (or the operator approves).",
+        "required": [
+          "agent_id",
+          "title",
+          "input"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "CouncilDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Council"
+          },
+          {
+            "type": "object",
+            "required": [
+              "members",
+              "turns",
+              "running"
+            ],
+            "properties": {
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CouncilMember"
+                }
+              },
+              "running": {
+                "type": "boolean",
+                "description": "Whether this process is running its rounds right now."
+              },
+              "turns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CouncilTurn"
+                },
+                "description": "In speaking order (round, position)."
+              }
+            }
+          }
+        ],
+        "description": "`GET /api/guild/council/{id}`."
+      },
+      "CouncilMember": {
+        "type": "object",
+        "description": "A council participant.",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "CouncilStatus": {
+        "type": "string",
+        "enum": [
+          "deliberating",
+          "open",
+          "concluding",
+          "concluded",
+          "approved"
+        ]
+      },
+      "CouncilTurn": {
+        "type": "object",
+        "description": "`guild_council_turns` row: one knight speaking in one round.",
+        "required": [
+          "id",
+          "council_id",
+          "round",
+          "position",
+          "agent_slug",
+          "agent_name",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "agent_slug": {
+            "type": "string"
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "council_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "round": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CouncilTurnStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CouncilTurnStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed",
+          "skipped"
+        ]
       },
       "Course": {
         "type": "object",
@@ -7893,11 +10819,27 @@
           "system_prompt"
         ],
         "properties": {
+          "briefing": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "crest_color": {
             "type": "string"
           },
           "enabled": {
             "type": "boolean"
+          },
+          "gender": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnightGender"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "grid_pos": {
             "$ref": "#/components/schemas/KnightGridPos"
@@ -7906,7 +10848,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Ignored: the champion flow sets the profile (`knight-<slug>`)."
+          },
+          "is_champion": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Create the knight as a champion (its own Hermes profile `knight-<slug>`, provisioned at once;\nthe knight is not created when provisioning fails)."
           },
           "is_mastermind_member": {
             "type": "boolean"
@@ -7922,11 +10872,25 @@
           "name": {
             "type": "string"
           },
+          "portrait_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "slug": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "sprite_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "sprite_sheet_id": {
             "type": [
@@ -7986,6 +10950,35 @@
           },
           "trigger_context": {
             "$ref": "#/components/schemas/TriggerContext"
+          }
+        }
+      },
+      "CreateCouncilRequest": {
+        "type": "object",
+        "description": "`POST /api/guild/council`.",
+        "required": [
+          "agent_ids",
+          "topic"
+        ],
+        "properties": {
+          "agent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "2-4 knights (UUIDs), in speaking order."
+          },
+          "rounds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Rounds to deliberate before waiting for the operator (default 2, 1-6)."
+          },
+          "topic": {
+            "type": "string"
           }
         }
       },
@@ -8151,6 +11144,112 @@
           }
         }
       },
+      "CreateGalleryJobsRequest": {
+        "type": "object",
+        "description": "`POST /api/gallery/jobs`: `count` characters, one credit each (reserved now, refunded when a\njob fails or is cancelled).",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "archetype": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnightArchetype",
+                "description": "Knights; default: the assigned knight's archetype, else the five in turn."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assign_to_agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Knight to dress in the look once approved (kind `knight` only)."
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "1-20, default 1."
+          },
+          "crest_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`#RRGGBB` for the outfit's accents; default: the assigned knight's crest colour."
+          },
+          "gender": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GalleryGenderChoice",
+                "description": "Default: the assigned knight's gender, else `mixed`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GalleryKind"
+          },
+          "look": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisitorLook",
+                "description": "Visitors; default: the four in turn."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pixelation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GalleryPixelParamsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "style_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extra direction for the image model (up to 500 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateGalleryJobsResponse": {
+        "type": "object",
+        "required": [
+          "jobs",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Credits left after the reservation."
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GalleryJob"
+            }
+          }
+        }
+      },
       "CreateGameAssetRequest": {
         "type": "object",
         "required": [
@@ -8193,6 +11292,37 @@
           },
           "tier": {
             "$ref": "#/components/schemas/GameAssetTier"
+          }
+        }
+      },
+      "CreateGatewaySessionRequest": {
+        "type": "object",
+        "description": "`POST /api/hermes/gateway/sessions`.",
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Session id to use (the gateway makes one up otherwise)."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -8546,6 +11676,31 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus"
+          }
+        }
+      },
+      "CreateQuestRequest": {
+        "type": "object",
+        "description": "`POST /api/agents/{id}/quests`.",
+        "required": [
+          "input"
+        ],
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Continue this gateway session instead of the knight's latest one."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -9187,6 +12342,13 @@
               "null"
             ]
           },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Continue this gateway session (transcript) instead of the knight's latest one."
+          },
           "tool_call": {
             "oneOf": [
               {
@@ -9256,6 +12418,28 @@
           },
           "vault_note_path": {
             "type": "string"
+          }
+        }
+      },
+      "EnqueueQuestResponse": {
+        "type": "object",
+        "description": "A queued quest, and the run when it could start right away.",
+        "required": [
+          "quest"
+        ],
+        "properties": {
+          "quest": {
+            "$ref": "#/components/schemas/AgentQuest"
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9559,6 +12743,24 @@
           }
         }
       },
+      "ForkGatewaySessionRequest": {
+        "type": "object",
+        "description": "`POST /api/hermes/gateway/sessions/{id}/fork`.",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ForkHermesSessionRequest": {
         "type": "object",
         "properties": {
@@ -9580,6 +12782,639 @@
               "null"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "GalleryAsset": {
+        "type": "object",
+        "description": "A look in the gallery (without its PNG bytes: `sheet_url`, `portrait_url`).",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "tags",
+          "status",
+          "built_in",
+          "placeholder",
+          "origin",
+          "gender",
+          "sheet_url",
+          "frame_width",
+          "frame_height",
+          "sheet_width",
+          "sheet_height",
+          "pose_generations_used",
+          "pose_allowance",
+          "poses_left",
+          "used_by",
+          "generating",
+          "pixelation",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "archetype": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnightArchetype",
+                "description": "Knights: the archetype the look was made for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "built_in": {
+            "type": "boolean",
+            "description": "The code-drawn placeholders shipped with the app (can't be deleted)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "crest_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "frame_height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "frame_width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "gender": {
+            "$ref": "#/components/schemas/KnightGender"
+          },
+          "generating": {
+            "type": "boolean",
+            "description": "A gallery job is still drawing it (it can't be reviewed or deleted yet)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The job that made it (the active one while `generating`)."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Built-in key (`knight-paladin-male`, `visitor-scribe-female`, ...); `null` for AI looks."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GalleryKind"
+          },
+          "look": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisitorLook",
+                "description": "Visitors: the look (traveler, courier, scribe, pilgrim)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "description": "`ai` or `placeholder`."
+          },
+          "pixelation": {
+            "$ref": "#/components/schemas/GalleryPixelParams",
+            "description": "The settings it was pixelated with (used again by regenerations)."
+          },
+          "placeholder": {
+            "type": "boolean"
+          },
+          "portrait_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`/api/gallery/{id}/portrait.png?v=<updated_at ms>` (96×96)."
+          },
+          "pose_allowance": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pose_generations_used": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "poses_left": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pose generations left before the next one spends a credit."
+          },
+          "sheet_height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sheet_url": {
+            "type": "string",
+            "description": "`/api/game/assets/{id}/sheet.png?v=<updated_at ms>` (288×384)."
+          },
+          "sheet_width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GalleryReviewStatus"
+          },
+          "style_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GalleryAssetUser"
+            },
+            "description": "Knights wearing it (sprite or portrait)."
+          }
+        }
+      },
+      "GalleryAssetDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GalleryAsset"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sources"
+            ],
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GallerySource"
+                }
+              }
+            }
+          }
+        ],
+        "description": "`GET /api/gallery/{id}`: the look and its raw AI images."
+      },
+      "GalleryAssetUser": {
+        "type": "object",
+        "description": "A knight wearing a look (as its sprite and / or its portrait).",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "GalleryCreditLogEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "delta",
+          "balance_after",
+          "reason",
+          "at"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balance_after": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "delta": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/GalleryCreditReason"
+          }
+        }
+      },
+      "GalleryCreditReason": {
+        "type": "string",
+        "description": "Why the credit balance changed.",
+        "enum": [
+          "added",
+          "job_reserved",
+          "job_refund",
+          "pose_extension",
+          "pose_refund"
+        ]
+      },
+      "GalleryCredits": {
+        "type": "object",
+        "description": "`GET /api/gallery/credits`.",
+        "required": [
+          "balance",
+          "log",
+          "poses_per_credit",
+          "generator_configured",
+          "daily_limit",
+          "generations_left_today"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "daily_limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`NANOBANANA_DAILY_LIMIT`: image generations per UTC day (a hard cap over credits).",
+            "minimum": 0
+          },
+          "generations_left_today": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "generator_configured": {
+            "type": "boolean",
+            "description": "`NANOBANANA_API` is set (otherwise jobs can't be queued)."
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GalleryCreditLogEntry"
+            },
+            "description": "Newest first (the last 100 changes)."
+          },
+          "poses_per_credit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pose generations one credit buys (16)."
+          }
+        }
+      },
+      "GalleryGenderChoice": {
+        "type": "string",
+        "description": "The gender asked for in a generation request (`mixed` alternates female / male).",
+        "enum": [
+          "male",
+          "female",
+          "mixed"
+        ]
+      },
+      "GalleryJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "params",
+          "status",
+          "progress",
+          "attempts",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The look being drawn (set once the job starts; `null` again if it failed)."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Image generations retried after an error."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "A queued job waits until then (the daily limit resets at 00:00 UTC)."
+          },
+          "params": {
+            "$ref": "#/components/schemas/GalleryJobParams"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/GalleryJobProgress"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GalleryJobStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GalleryJobParams": {
+        "type": "object",
+        "description": "What one gallery job draws (one character).",
+        "required": [
+          "kind",
+          "gender",
+          "requested_gender",
+          "pixelation"
+        ],
+        "properties": {
+          "archetype": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnightArchetype"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assign_to_agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Knight to dress in the look once it is approved."
+          },
+          "crest_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "$ref": "#/components/schemas/KnightGender",
+            "description": "The character's gender (resolved from `requested_gender`)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GalleryKind"
+          },
+          "look": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisitorLook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pixelation": {
+            "$ref": "#/components/schemas/GalleryPixelParams"
+          },
+          "requested_gender": {
+            "$ref": "#/components/schemas/GalleryGenderChoice"
+          },
+          "style_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GalleryJobProgress": {
+        "type": "object",
+        "description": "Where a job is: `step` is `queued`, `prepare`, `reference`, `portrait`, `pose:<name>`,\n`assemble`, `done`, `waiting_daily_limit`, `failed` or `cancelled`; `done` of `total` steps.",
+        "required": [
+          "step",
+          "done",
+          "total"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "step": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GalleryJobStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "GalleryKind": {
+        "type": "string",
+        "description": "Who wears a look: a guild knight or a tavern visitor.",
+        "enum": [
+          "knight",
+          "visitor"
+        ]
+      },
+      "GalleryPixelParams": {
+        "type": "object",
+        "description": "Pixelation settings (the web wizard's): palette size, dark outline, background tolerance,\npixels eroded off the cut-out's edge.",
+        "required": [
+          "colors",
+          "outline",
+          "tolerance",
+          "erode"
+        ],
+        "properties": {
+          "colors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Palette size of the base, 4-24 (poses and the portrait reuse the base palette)."
+          },
+          "erode": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pixels cut off the cut-out's outer edge (a halo of the background), 0-2."
+          },
+          "outline": {
+            "type": "boolean"
+          },
+          "tolerance": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How far a colour may be from the chroma-key background and still be removed, 0-160."
+          }
+        }
+      },
+      "GalleryPixelParamsPatch": {
+        "type": "object",
+        "description": "Pixelation settings in a request: any field may be left out (kept from the current ones).",
+        "properties": {
+          "colors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "erode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "outline": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tolerance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GalleryPose": {
+        "type": "string",
+        "description": "An AI pose of a character (rows of the sheet; `idle` comes from the base, `slump` from kneel).",
+        "enum": [
+          "walk_se",
+          "walk_ne",
+          "work",
+          "kneel",
+          "sleep",
+          "victory"
+        ]
+      },
+      "GalleryReviewStatus": {
+        "type": "string",
+        "description": "Review state: AI looks start `pending`; only `approved` looks are worn and offered.",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "retired"
+        ]
+      },
+      "GallerySource": {
+        "type": "object",
+        "description": "One raw AI image kept for a look (`game_asset_sources`).",
+        "required": [
+          "role",
+          "url",
+          "mime",
+          "bytes",
+          "created_at"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "`reference`, `portrait` or `pose:<name>`."
+          },
+          "url": {
+            "type": "string",
+            "description": "`/api/gallery/{id}/sources/{role}.png?v=<created_at ms>`."
           }
         }
       },
@@ -9837,6 +13672,226 @@
           "online",
           "offline_mock"
         ]
+      },
+      "GatewaySessionList": {
+        "type": "object",
+        "description": "`GET /api/hermes/gateway/sessions`.",
+        "required": [
+          "data",
+          "limit",
+          "offset",
+          "has_more",
+          "gateway_online"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GatewaySessionView"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gateway_online": {
+            "type": "boolean",
+            "description": "False when the gateway couldn't be reached (`data` is then empty)."
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GatewaySessionView": {
+        "type": "object",
+        "description": "One gateway session row merged with its `session_meta`.",
+        "required": [
+          "id",
+          "pinned",
+          "archived"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "end_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "estimated_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "last_active": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "message_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "owner_agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_agent_slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`api_server`, `cli`, `telegram`, `hermes_browser`, ..."
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool_call_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "GatewaySessionsQuery": {
+        "type": "object",
+        "description": "`GET /api/hermes/gateway/sessions` query.",
+        "properties": {
+          "active_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only sessions active within the last N minutes."
+          },
+          "include_archived": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Include sessions archived in `session_meta` (default false)."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only sessions of this gateway source (`api_server`, `cli`, `telegram`, ...)."
+          }
+        }
       },
       "GenerateGameImageRequest": {
         "type": "object",
@@ -10235,6 +14290,430 @@
           "y": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "GuildCapacity": {
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Knight runs the gateway is working on now."
+          },
+          "busy_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when the gateway said it was full (429), if it did recently."
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`HERMES_GATEWAY_MAX_RUNS` when set (the gateway's `max_concurrent_runs`)."
+          }
+        }
+      },
+      "GuildKnight": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "archetype",
+          "gender",
+          "is_champion",
+          "crest_color",
+          "enabled",
+          "is_paused",
+          "state",
+          "budget_left_pct",
+          "tokens_left_pct",
+          "pending_approvals",
+          "queued_quests",
+          "placeholder_key",
+          "look_builtin"
+        ],
+        "properties": {
+          "archetype": {
+            "$ref": "#/components/schemas/KnightArchetype"
+          },
+          "budget_left_pct": {
+            "type": "number",
+            "format": "double"
+          },
+          "crest_color": {
+            "type": "string"
+          },
+          "current_quest_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuildRunBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elapsed_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds since the current run started."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "gender": {
+            "$ref": "#/components/schemas/KnightGender"
+          },
+          "hermes_profile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_champion": {
+            "type": "boolean"
+          },
+          "is_paused": {
+            "type": "boolean"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last finished run's error, when the knight is `failed`."
+          },
+          "look_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The knight's look from the character gallery (its approved knight asset), else `null`."
+          },
+          "look_builtin": {
+            "type": "boolean",
+            "description": "The knight is drawn with a code-drawn placeholder (no approved look, or a built-in gallery\nlook): the hall tints its crest pixels; AI looks keep their own colours."
+          },
+          "name": {
+            "type": "string"
+          },
+          "pending_approvals": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open MCP approvals of the knight's runs plus a gateway approval/clarify its run waits on."
+          },
+          "placeholder_key": {
+            "type": "string",
+            "description": "The code-drawn placeholder for the knight's archetype and gender\n(`knight-<archetype>-<gender>`, archetype in kebab case: `knight-lore-warden-female`), the\nkey of the matching built-in gallery look."
+          },
+          "portrait_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`/api/gallery/{id}/portrait.png?v=…` of that look; `null`: draw `placeholder_key`."
+          },
+          "queued_quests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sprite_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`/api/game/assets/{id}/sheet.png?v=…` (288×384 character sheet); `null`: draw\n`placeholder_key`."
+          },
+          "state": {
+            "$ref": "#/components/schemas/GuildKnightState"
+          },
+          "tokens_left_pct": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "GuildKnightState": {
+        "type": "string",
+        "description": "What a knight is doing, as the hall draws it.",
+        "enum": [
+          "idle",
+          "queued",
+          "working",
+          "waiting",
+          "failed"
+        ]
+      },
+      "GuildPendingCounts": {
+        "type": "object",
+        "description": "Counts of [`ShrineItem`]s.",
+        "required": [
+          "total",
+          "mcp",
+          "gateway",
+          "shared",
+          "champion"
+        ],
+        "properties": {
+          "champion": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MCP approvals of champions."
+          },
+          "gateway": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gateway approval / clarify requests of knight runs."
+          },
+          "mcp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending MCP approvals (any identity)."
+          },
+          "shared": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MCP approvals of the shared identity."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuildPolicy": {
+        "type": "object",
+        "description": "Per-domain `READ` | `APPROVE` | `AUTO` for MCP calls made with the shared identity\n(`PLM_MCP_TOKEN`: the main Hermes profile, i.e. default knights and visitors). Reads always run;\n`READ` forbids writes, `APPROVE` sends them to the shrine, `AUTO` runs them with a 15-minute undo\n(finance writes and shell / SQL widgets still wait for approval). Default: `APPROVE` everywhere.",
+        "required": [
+          "dashboards",
+          "todos",
+          "routines",
+          "goals",
+          "courses",
+          "finance",
+          "servers"
+        ],
+        "properties": {
+          "courses": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          },
+          "dashboards": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          },
+          "finance": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          },
+          "goals": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          },
+          "routines": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          },
+          "servers": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          },
+          "todos": {
+            "$ref": "#/components/schemas/SkillPolicyMode"
+          }
+        }
+      },
+      "GuildRunBrief": {
+        "type": "object",
+        "description": "The run a knight is on (compact).",
+        "required": [
+          "id",
+          "status",
+          "started_at"
+        ],
+        "properties": {
+          "gateway_run_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gateway_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pending_approval": {},
+          "quest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentRunStatus"
+          }
+        }
+      },
+      "GuildState": {
+        "type": "object",
+        "description": "`GET /api/guild/state`.",
+        "required": [
+          "knights",
+          "queue",
+          "visitors",
+          "capacity",
+          "policy",
+          "pending_approvals",
+          "shrine",
+          "gateway_online",
+          "generated_at"
+        ],
+        "properties": {
+          "capacity": {
+            "$ref": "#/components/schemas/GuildCapacity"
+          },
+          "gateway_online": {
+            "type": "boolean"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "knights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuildKnight"
+            }
+          },
+          "pending_approvals": {
+            "$ref": "#/components/schemas/GuildPendingCounts",
+            "description": "What waits on the operator, counted."
+          },
+          "policy": {
+            "$ref": "#/components/schemas/GuildPolicy",
+            "description": "Per-domain `READ` | `APPROVE` | `AUTO` for the shared MCP identity."
+          },
+          "queue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentQuest"
+            }
+          },
+          "shrine": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShrineItem"
+            },
+            "description": "What waits on the operator, item by item (newest first): MCP approvals of any identity and\nthe gateway approval / clarify requests knight runs wait on."
+          },
+          "visitors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuildVisitor"
+            }
+          }
+        }
+      },
+      "GuildVisitor": {
+        "type": "object",
+        "description": "A recent non-knight gateway session, drawn as a visitor in the tavern.",
+        "required": [
+          "session_id",
+          "look",
+          "gender",
+          "seed",
+          "look_builtin"
+        ],
+        "properties": {
+          "gender": {
+            "$ref": "#/components/schemas/KnightGender"
+          },
+          "last_active": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "look": {
+            "$ref": "#/components/schemas/VisitorLook"
+          },
+          "look_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An approved visitor look from the character gallery, picked by `seed` among those of this\nlook and gender (else this look, else any visitor look); `null` when there is none."
+          },
+          "look_builtin": {
+            "type": "boolean",
+            "description": "The visitor wears a built-in placeholder look (or none): tint it like the placeholders."
+          },
+          "portrait_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stable per session (from a hash of its id): picks the palette / variant.",
+            "minimum": 0
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sprite_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -10898,6 +15377,18 @@
           }
         }
       },
+      "KnightActivityKind": {
+        "type": "string",
+        "description": "`KnightRunActivity.kind`.",
+        "enum": [
+          "tool_started",
+          "tool_completed",
+          "message",
+          "approval_requested",
+          "clarify_requested",
+          "steered"
+        ]
+      },
       "KnightArchetype": {
         "type": "string",
         "enum": [
@@ -10906,6 +15397,14 @@
           "lore_warden",
           "inquisitor",
           "artificer"
+        ]
+      },
+      "KnightGender": {
+        "type": "string",
+        "description": "How a knight is drawn (`agents.gender`).",
+        "enum": [
+          "male",
+          "female"
         ]
       },
       "KnightGridPos": {
@@ -11138,6 +15637,15 @@
           "READ",
           "IMMEDIATE_UNDO",
           "REQUIRE_APPROVAL"
+        ]
+      },
+      "McpIdentityKind": {
+        "type": "string",
+        "description": "Which identity made an MCP call (`pending_mcp_approvals.mcp_identity`).",
+        "enum": [
+          "human",
+          "shared",
+          "champion"
         ]
       },
       "McpUndoAction": {
@@ -11381,6 +15889,14 @@
           "created_at"
         ],
         "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The champion knight whose MCP token made the call (a knight run's approvals are also linked\nthrough `agent_run_id`)."
+          },
           "agent_run_id": {
             "type": [
               "string",
@@ -11395,6 +15911,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "mcp_identity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who made the call: `human`, `shared` (the main Hermes profile's token, under the guild policy)\nor `champion` (`None` on approvals older than the guild)."
           },
           "payload_json": {},
           "resolved_at": {
@@ -11730,6 +16253,70 @@
           "archived"
         ]
       },
+      "PromoteAgentRequest": {
+        "type": "object",
+        "description": "`POST /api/agents/{id}/promote` (body optional).",
+        "properties": {
+          "rotate_token": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "On a champion: issue a new MCP token (Hermes reconnects under a new server name, `plm_vN`)."
+          }
+        }
+      },
+      "QuestListQuery": {
+        "type": "object",
+        "description": "`GET /api/quests` filters (default: queued quests only).",
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuestStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "QuestSource": {
+        "type": "string",
+        "description": "Where a quest came from (`agent_quests.source`).",
+        "enum": [
+          "manual",
+          "cron",
+          "event",
+          "webhook",
+          "council",
+          "recruit"
+        ]
+      },
+      "QuestStatus": {
+        "type": "string",
+        "description": "`agent_quests.status`: waiting on the board, handed to the gateway (`run_id` set), or dropped.",
+        "enum": [
+          "queued",
+          "dispatched",
+          "cancelled"
+        ]
+      },
       "QuickCaptureParseRequest": {
         "type": "object",
         "required": [
@@ -11875,6 +16462,120 @@
           }
         }
       },
+      "RecruitDraft": {
+        "type": "object",
+        "description": "A knight drafted from a session (the forge's starting point).",
+        "required": [
+          "name",
+          "archetype",
+          "gender",
+          "instructions",
+          "source_session_id"
+        ],
+        "properties": {
+          "archetype": {
+            "$ref": "#/components/schemas/KnightArchetype"
+          },
+          "gender": {
+            "$ref": "#/components/schemas/KnightGender"
+          },
+          "instructions": {
+            "type": "string",
+            "description": "The SOUL prompt (`system_prompt`)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "source_session_id": {
+            "type": "string"
+          }
+        }
+      },
+      "RecruitMode": {
+        "type": "string",
+        "enum": [
+          "new_knight",
+          "hand_to"
+        ]
+      },
+      "RecruitRequest": {
+        "type": "object",
+        "description": "`POST /api/hermes/gateway/sessions/{id}/recruit`.",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hand_to`: the knight (UUID or slug)."
+          },
+          "input": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hand_to`: the quest's input (default: continue the conversation)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RecruitMode"
+          }
+        }
+      },
+      "RecruitResponse": {
+        "type": "object",
+        "required": [
+          "mode",
+          "transcript_copied"
+        ],
+        "properties": {
+          "draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecruitDraft",
+                "description": "`new_knight`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RecruitMode"
+          },
+          "quest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnqueueQuestResponse",
+                "description": "`hand_to`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transcript_copied": {
+            "type": "boolean",
+            "description": "`hand_to` a champion: its runs live in its own profile's store, so the quest carries a copy of\nthe transcript instead of continuing the session (which stays a visitor)."
+          }
+        }
+      },
+      "RegenerateGalleryPoseRequest": {
+        "type": "object",
+        "description": "`POST /api/gallery/{id}/poses/{pose}/regenerate` (body optional).",
+        "properties": {
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extra direction for the image model (up to 500 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReorderDashboardsRequest": {
         "type": "object",
         "required": [
@@ -11887,6 +16588,72 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "RepixelateGalleryRequest": {
+        "type": "object",
+        "description": "`POST /api/gallery/{id}/repixelate`.",
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "Preview only: return the PNGs without saving anything."
+          },
+          "params": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GalleryPixelParamsPatch",
+                "description": "Changes to the look's current settings."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepixelateGalleryResponse": {
+        "type": "object",
+        "required": [
+          "dry_run",
+          "params",
+          "sheet_data_url",
+          "portrait_data_url",
+          "warnings"
+        ],
+        "properties": {
+          "asset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GalleryAssetDetail",
+                "description": "The saved look (`null` for a dry run)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "params": {
+            "$ref": "#/components/schemas/GalleryPixelParams"
+          },
+          "portrait_data_url": {
+            "type": "string",
+            "description": "`data:image/png;base64,...` of the 96×96 portrait."
+          },
+          "sheet_data_url": {
+            "type": "string",
+            "description": "`data:image/png;base64,...` of the 288×384 sheet."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Poses whose image could not be pixelated with these settings (the base stands in)."
           }
         }
       },
@@ -12284,6 +17051,63 @@
           "custom"
         ]
       },
+      "RunApprovalRequest": {
+        "type": "object",
+        "description": "`POST /api/agent-runs/{id}/approval`: answer the run's `approval.request`.",
+        "required": [
+          "choice"
+        ],
+        "properties": {
+          "all": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "choice": {
+            "type": "string",
+            "description": "`once` | `session` | `always` | `deny`."
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RunClarifyRequest": {
+        "type": "object",
+        "description": "`POST /api/agent-runs/{id}/clarify`: answer the run's `clarify.request`.",
+        "required": [
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RunControlResponse": {
+        "type": "object",
+        "description": "The gateway's answer to a run control, with the run as stored after it.",
+        "required": [
+          "run",
+          "gateway"
+        ],
+        "properties": {
+          "gateway": {},
+          "run": {
+            "$ref": "#/components/schemas/AgentRun"
+          }
+        }
+      },
       "ServerCheckType": {
         "type": "string",
         "enum": [
@@ -12428,12 +17252,173 @@
           }
         }
       },
+      "SessionMeta": {
+        "type": "object",
+        "description": "App-side metadata of a gateway session (`session_meta`); the transcript lives in the gateway.",
+        "required": [
+          "gateway_session_id",
+          "pinned",
+          "origin",
+          "archived",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gateway_session_id": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "description": "`hermes_view` | `frieren_popover` | `knight_run` | `guild` | `council` | `recruit` | `external`."
+          },
+          "owner_agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The knight whose runs write this transcript (not a visitor)."
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SessionOrigin": {
         "type": "string",
         "enum": [
           "hermes_view",
           "frieren_popover",
           "knight_run"
+        ]
+      },
+      "SetAgentLookRequest": {
+        "type": "object",
+        "description": "`POST /api/agents/{id}/look`: dress the knight in an approved knight look (`null`: back to\nits placeholder).",
+        "properties": {
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShrineItem": {
+        "type": "object",
+        "description": "One thing waiting on the operator.",
+        "required": [
+          "kind",
+          "id",
+          "summary",
+          "payload",
+          "choices",
+          "created_at"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The knight it is for (`None`: an MCP call of the shared identity no run can be tied to, or a\nperson's)."
+          },
+          "agent_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Gateway approvals: the accepted choices (`once`, `session`, `always`, `deny`)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "description": "The approval id (MCP) or the agent run id (gateway)."
+          },
+          "identity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/McpIdentityKind",
+                "description": "MCP approvals: who asked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ShrineItemKind"
+          },
+          "payload": {
+            "description": "The MCP arguments, or the gateway event."
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "summary": {
+            "type": "string",
+            "description": "One line for the card (\"todos_create_task\", \"Dangerous command: recursive delete\", ...)."
+          },
+          "tool_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ShrineItemKind": {
+        "type": "string",
+        "enum": [
+          "mcp_approval",
+          "gateway_approval",
+          "gateway_clarify"
         ]
       },
       "SkillPolicyMode": {
@@ -12559,6 +17544,18 @@
               "null"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "SteerRunRequest": {
+        "type": "object",
+        "description": "`POST /api/agent-runs/{id}/steer`: a message injected into the running turn.",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -13113,6 +18110,138 @@
                 "type": "string",
                 "enum": [
                   "knight_run_updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "What a knight is doing right now (one per gateway tool / message / approval event),\nfor the guild's speech bubbles. `verb` is a short human phrase (\"Searching vault…\").",
+            "required": [
+              "run_id",
+              "agent_id",
+              "kind",
+              "timestamp",
+              "type"
+            ],
+            "properties": {
+              "agent_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/KnightActivityKind"
+              },
+              "preview": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "run_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "knight_run_activity"
+                ]
+              },
+              "verb": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A character gallery job moved (queued, a step done, waiting for the daily limit, done,\nfailed, cancelled). `progress.step` names the step (`reference`, `pose:walk_se`, ...).",
+            "required": [
+              "job_id",
+              "status",
+              "progress",
+              "timestamp",
+              "type"
+            ],
+            "properties": {
+              "asset_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "job_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "progress": {
+                "$ref": "#/components/schemas/GalleryJobProgress"
+              },
+              "status": {
+                "type": "string"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "gallery_job_updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A council changed (a turn started or ended, a round finished, concluded, approved).",
+            "required": [
+              "council_id",
+              "status",
+              "rounds_done",
+              "timestamp",
+              "type"
+            ],
+            "properties": {
+              "council_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "rounds_done": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "status": {
+                "type": "string"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "council_updated"
                 ]
               }
             }
@@ -13790,6 +18919,13 @@
       "UpdateAgentRequest": {
         "type": "object",
         "properties": {
+          "briefing": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`\"\"` clears the briefing."
+          },
           "crest_color": {
             "type": [
               "string",
@@ -13800,6 +18936,16 @@
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "gender": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnightGender"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "grid_pos": {
@@ -13816,7 +18962,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Ignored: promote / demote set the profile."
           },
           "is_mastermind_member": {
             "type": [
@@ -13848,11 +18995,25 @@
               "null"
             ]
           },
+          "portrait_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "slug": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "sprite_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "sprite_sheet_id": {
             "type": [
@@ -14127,6 +19288,30 @@
           }
         }
       },
+      "UpdateGalleryAssetRequest": {
+        "type": "object",
+        "description": "`PATCH /api/gallery/{id}`.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1-60 characters."
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces the tags: at most 12, each 1-32 characters (trimmed, lower-cased, deduplicated)."
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateGameAssetRequest": {
         "type": "object",
         "description": "Any subset of the fields; replacing the sheet clears `placeholder`.",
@@ -14177,6 +19362,37 @@
               {
                 "type": "null"
               }
+            ]
+          }
+        }
+      },
+      "UpdateGatewaySessionRequest": {
+        "type": "object",
+        "description": "`PATCH /api/hermes/gateway/sessions/{id}`: `title` goes to the gateway, the rest to\n`session_meta`.",
+        "properties": {
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`\"\"` clears the folder."
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         }
@@ -14268,6 +19484,82 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "UpdateGuildPolicyRequest": {
+        "type": "object",
+        "description": "`PUT /api/guild/policy`: the domains to change (the others keep their mode).",
+        "properties": {
+          "courses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dashboards": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routines": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "servers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "todos": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPolicyMode"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -14570,6 +19862,42 @@
               {
                 "type": "null"
               }
+            ]
+          }
+        }
+      },
+      "UpdateQuestRequest": {
+        "type": "object",
+        "description": "`PATCH /api/quests/{id}`: move a queued quest or cancel it. Moving: `before_quest_id` (the\nqueued quest it goes in front of; `null` = the end of the board), resolved against the current\nboard in one transaction, so concurrent changes can't misplace it (409 when that quest is no\nlonger queued); or `position` (0-based index among queued quests, from the client's snapshot;\nkept for compatibility). `before_quest_id` wins when both are sent.",
+        "properties": {
+          "before_quest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuestStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         }
@@ -15334,6 +20662,16 @@
             "format": "date-time"
           }
         }
+      },
+      "VisitorLook": {
+        "type": "string",
+        "description": "How a visitor is drawn, from its session's source.",
+        "enum": [
+          "traveler",
+          "courier",
+          "scribe",
+          "pilgrim"
+        ]
       },
       "WaffleTile": {
         "type": "object",

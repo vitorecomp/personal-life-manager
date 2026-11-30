@@ -1,18 +1,33 @@
 //! `hermes gateway` SSE/runs client, `/mcp` (`rmcp`) tool server, Knights runner, and Vault watcher.
 
+pub mod champions;
 pub mod companion;
+pub mod council;
+pub mod gallery;
+pub mod gallery_ai;
 pub mod game;
 pub mod game_ai;
 pub mod gateway;
+pub mod gateway_client;
+pub mod gateway_sessions;
+pub mod guild;
 pub mod knights;
 pub mod mcp;
+pub mod pixelator;
+pub mod quests;
+pub mod recruit;
+pub mod runs;
 pub mod service;
 pub mod sessions;
+pub mod test_gateway;
 pub mod vault;
 
+pub use champions::ChampionConfig;
 pub use gateway::*;
 pub use knights::*;
 pub use mcp::*;
+pub use quests::*;
+pub use runs::*;
 pub use service::*;
 pub use sessions::*;
 pub use vault::*;
@@ -217,6 +232,7 @@ mod tests {
             allowed_tools: None,
             bypass_approval_gate: false,
             requested_policy: None,
+            ..McpCallContext::default()
         };
 
         let finance_outcome = svc
@@ -617,7 +633,8 @@ mod tests {
         let test_db = TestDb::new().await;
         let svc = IntelligenceService::from_test_db(&test_db);
 
-        // 1. Verify 4 Starter Knights are seeded
+        // 1. Verify 4 Starter Knights are seeded (migration 0007: no decorative profile, no
+        //    placeholder model, two of them female)
         let seeded = svc.list_agents().await.expect("list_agents");
         assert_eq!(seeded.len(), 4);
         let chronos = svc
@@ -628,6 +645,11 @@ mod tests {
         assert_eq!(chronos.hp_remaining_cents, 500);
         assert_eq!(chronos.hp_pct, 100.0);
         assert!(!chronos.is_paused);
+        assert!(chronos.agent.hermes_profile.is_none());
+        assert!(chronos.agent.model_config.get("model").is_none());
+        assert!(!chronos.agent.is_champion);
+        let lyra = svc.get_agent("lore-warden-lyra").await.unwrap();
+        assert_eq!(lyra.agent.gender, hermes_domain::KnightGender::Female);
 
         // Lookup by UUID works identically
         let chronos_by_id = svc
@@ -649,7 +671,7 @@ mod tests {
         assert!(!rendered_soul.contains("{{due_tasks}}"));
         assert!(!rendered_soul.contains("{{due_reviews}}"));
 
-        // 3. Create a custom Artificer Knight with 100 cents monthly budget
+        // 3. Create a custom Artificer Knight with 100 cents monthly budget, a briefing and a gender
         let artificer = svc
             .create_agent(CreateAgentRequest {
                 slug: Some("artificer-daedalus".to_string()),
@@ -662,18 +684,32 @@ mod tests {
                     y: 2,
                     zone: ArenaZone::CronWatchtower,
                 },
-                hermes_profile: Some("hermes-artificer".to_string()),
+                hermes_profile: None,
                 system_prompt: "Maintain infrastructure on {{today}}.".to_string(),
-                model_config: json!({"model": "hermes-3-llama-3.1-70b", "ep_daily_tokens": 25000}),
+                model_config: json!({"model": "gemini-2.5-flash", "ep_daily_tokens": 25000}),
                 tools_policy: json!({"todos.*": "AUTO", "finance.*": "APPROVE"}),
                 monthly_budget_cents: 100,
                 is_mastermind_member: false,
                 enabled: true,
+                gender: Some(hermes_domain::KnightGender::Female),
+                briefing: Some("  Keep reports under 200 words.  ".to_string()),
+                portrait_asset_id: None,
+                sprite_asset_id: None,
+                is_champion: None,
             })
             .await
             .expect("create artificer");
+        assert_eq!(artificer.agent.gender, hermes_domain::KnightGender::Female);
+        assert_eq!(
+            artificer.agent.briefing.as_deref(),
+            Some("Keep reports under 200 words.")
+        );
+        let instructions = svc.knight_instructions(&artificer.agent).await.unwrap();
+        assert!(instructions.starts_with("Maintain infrastructure on 20"));
+        assert!(instructions.ends_with("## Briefing\nKeep reports under 200 words."));
 
-        let _trig = svc
+        // A cron trigger gets a real next_run_at (the next 08:00 UTC).
+        let trig = svc
             .create_agent_trigger(
                 artificer.agent.id,
                 CreateAgentTriggerRequest {
@@ -685,6 +721,9 @@ mod tests {
             )
             .await
             .expect("create_agent_trigger");
+        let next = trig.next_run_at.expect("cron next_run_at");
+        assert!(next > Utc::now() && next <= Utc::now() + Duration::days(1));
+        assert_eq!(next.format("%H:%M:%S").to_string(), "08:00:00");
 
         let queue = svc
             .get_agent_queue(Some(20))
@@ -693,51 +732,51 @@ mod tests {
         assert!(!queue.queue.is_empty());
 
         // 4. Dry-Run Sandbox (`dry_run: true`) -> zero DB mutations, zero cost, zero HP deduction
-        let dry_run = svc
+        let dry_run = match svc
             .dispatch_agent(
                 "artificer-daedalus",
                 DispatchAgentRequest {
                     dry_run: Some(true),
                     sample_input: Some("Simulate task creation".to_string()),
-                    trigger_id: None,
                     tool_call: Some(ChatToolCallDirective {
                         name: "todos_create_task".to_string(),
                         arguments: json!({"title": "Dry run task should not persist"}),
                     }),
                     estimated_cost_cents: Some(500),
+                    ..Default::default()
                 },
             )
             .await
-            .expect("dispatch_agent dry_run");
+            .expect("dispatch_agent dry_run")
+        {
+            DispatchOutcome::Run(run) => run,
+            other => panic!("dry run must return a run, got {other:?}"),
+        };
         assert!(dry_run.is_dry_run);
-        assert_eq!(dry_run.status, AgentRunStatus::Succeeded);
+        assert_eq!(dry_run.status, AgentRunStatus::Completed);
         assert_eq!(dry_run.estimated_cost_usd, Decimal::ZERO);
+        assert!(dry_run.gateway_run_id.is_none());
+        let tasks: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE title = 'Dry run task should not persist'")
+                .fetch_one(&test_db.pool)
+                .await
+                .unwrap();
+        assert_eq!(tasks, 0);
 
         let after_dry = svc.get_agent("artificer-daedalus").await.unwrap();
         assert_eq!(after_dry.hp_remaining_cents, 100);
         assert!(!after_dry.is_paused);
 
-        // 5. Live Run (`dry_run: false`) that consumes 100 cents -> triggers HP circuit breaker -> StandbyBarracks
-        let live_run = svc
-            .dispatch_agent(
-                "artificer-daedalus",
-                DispatchAgentRequest {
-                    dry_run: Some(false),
-                    sample_input: Some("Execute live morning check".to_string()),
-                    trigger_id: None,
-                    tool_call: Some(ChatToolCallDirective {
-                        name: "todos_create_task".to_string(),
-                        arguments: json!({"title": "Live Knight Task"}),
-                    }),
-                    estimated_cost_cents: Some(100),
-                },
-            )
-            .await
-            .expect("dispatch_agent live_run");
-        assert!(!live_run.is_dry_run);
-        assert_eq!(live_run.status, AgentRunStatus::Succeeded);
-        assert!(live_run.estimated_cost_usd > Decimal::ZERO);
-
+        // 5. A finished live run that spent the whole budget -> HP circuit breaker -> StandbyBarracks
+        sqlx::query(
+            "INSERT INTO agent_runs (id, agent_id, is_dry_run, status, estimated_cost_usd, started_at, finished_at) \
+             VALUES ($1, $2, FALSE, 'completed', 1.0, NOW(), NOW())",
+        )
+        .bind(new_uuid_v7())
+        .bind(artificer.agent.id)
+        .execute(&test_db.pool)
+        .await
+        .unwrap();
         let after_depletion = svc.get_agent("artificer-daedalus").await.unwrap();
         assert_eq!(after_depletion.hp_remaining_cents, 0);
         assert_eq!(after_depletion.hp_pct, 0.0);
@@ -747,21 +786,32 @@ mod tests {
         );
         assert!(after_depletion.is_paused);
 
-        // Subsequent live run is blocked by HP circuit breaker with 409 Conflict
+        // Subsequent live dispatch (and quest) is refused with 409 Conflict
         let blocked_err = svc
             .dispatch_agent(
                 "artificer-daedalus",
                 DispatchAgentRequest {
                     dry_run: Some(false),
                     sample_input: Some("Should be blocked by circuit breaker".to_string()),
-                    trigger_id: None,
-                    tool_call: None,
-                    estimated_cost_cents: Some(10),
+                    ..Default::default()
                 },
             )
             .await
             .expect_err("depleted Knight must reject live run with 409");
         assert_eq!(blocked_err.status_code(), 409);
+        let blocked_quest = svc
+            .enqueue_quest(
+                "artificer-daedalus",
+                hermes_domain::CreateQuestRequest {
+                    input: "Also blocked".to_string(),
+                    ..Default::default()
+                },
+                hermes_domain::QuestSource::Manual,
+                None,
+            )
+            .await
+            .expect_err("depleted Knight must refuse quests");
+        assert_eq!(blocked_quest.status_code(), 409);
 
         // Dry-run is STILL allowed even when Knight is in StandbyBarracks
         let dry_while_paused = svc
@@ -770,22 +820,21 @@ mod tests {
                 DispatchAgentRequest {
                     dry_run: Some(true),
                     sample_input: Some("Sandbox preview while paused".to_string()),
-                    trigger_id: None,
-                    tool_call: None,
-                    estimated_cost_cents: None,
+                    ..Default::default()
                 },
             )
             .await
             .expect("dry_run must succeed even when HP is 0");
-        assert!(dry_while_paused.is_dry_run);
+        assert!(matches!(dry_while_paused, DispatchOutcome::Run(ref r) if r.is_dry_run));
 
         // 5b. Increasing monthly_budget_cents via update_agent unpauses Knight from StandbyBarracks
-        // and live dispatch_agent(dry_run: false) calls POST /v1/runs with X-Hermes-Session-Key when online
         let unpaused = svc
             .update_agent(
                 artificer.agent.id,
                 UpdateAgentRequest {
                     monthly_budget_cents: Some(500),
+                    gender: Some(hermes_domain::KnightGender::Male),
+                    briefing: Some(String::new()),
                     ..Default::default()
                 },
             )
@@ -794,76 +843,12 @@ mod tests {
         assert_eq!(unpaused.hp_remaining_cents, 400);
         assert_ne!(unpaused.agent.grid_pos.zone, ArenaZone::StandbyBarracks);
         assert!(!unpaused.is_paused);
+        assert_eq!(unpaused.agent.gender, hermes_domain::KnightGender::Male);
+        assert!(unpaused.agent.briefing.is_none());
 
-        let runs_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let runs_hits_clone = runs_hits.clone();
-        let mock_runs_app = Router::new()
-            .route(
-                "/v1/models",
-                get(|| async { AxumJson(json!({"data": [{"id": "hermes-3-llama-3.1-70b"}]})) }),
-            )
-            .route(
-                "/v1/runs",
-                post(move |headers: HeaderMap, AxumJson(body): AxumJson<Value>| {
-                    let hits = runs_hits_clone.clone();
-                    async move {
-                        let sess_hdr = headers
-                            .get("x-hermes-session-key")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("");
-                        assert!(
-                            sess_hdr.starts_with("sess_knight_"),
-                            "Expected X-Hermes-Session-Key header on /v1/runs, got '{sess_hdr}'"
-                        );
-                        assert_eq!(body["agent_slug"].as_str(), Some("artificer-daedalus"));
-                        hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        AxumJson(json!({
-                            "output": format!("Online /v1/runs report for {sess_hdr}"),
-                            "usage": {
-                                "input_tokens": 120,
-                                "output_tokens": 80
-                            }
-                        }))
-                    }
-                }),
-            );
-        let runs_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let runs_addr = runs_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(runs_listener, mock_runs_app).await;
-        });
-
-        let online_knight_svc = svc
-            .clone()
-            .with_gateway_url(format!("http://{runs_addr}/v1"));
-        let online_run = online_knight_svc
-            .dispatch_agent(
-                "artificer-daedalus",
-                DispatchAgentRequest {
-                    dry_run: Some(false),
-                    sample_input: Some("Verify /v1/runs after budget unpause".to_string()),
-                    trigger_id: None,
-                    tool_call: None,
-                    estimated_cost_cents: Some(10),
-                },
-            )
-            .await
-            .expect("live dispatch after budget unpause must succeed");
-        assert_eq!(runs_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(online_run.status, AgentRunStatus::Succeeded);
-        assert_eq!(online_run.input_tokens, 120);
-        assert_eq!(online_run.output_tokens, 80);
-        let steps_arr = online_run.steps_trace.as_array().unwrap();
-        assert!(steps_arr.iter().any(|s| {
-            s.get("kind").and_then(|v| v.as_str()) == Some("knight_synthesis")
-                && s.get("gateway_mode").and_then(|v| v.as_str()) == Some("online")
-                && s.get("output")
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|o| o.contains("Online /v1/runs report"))
-        }));
-
-        // 6. Event-driven trigger (`PortfolioPriceAlert` -> dispatches `vanguard-aurum`)
-        let event_runs = svc
+        // 6. Event-driven trigger (`PortfolioPriceAlert` -> a quest for `vanguard-aurum`). The test
+        //    gateway is unreachable, so the quest stays queued with a backoff.
+        let event_quests = svc
             .handle_system_event(&SystemEvent::PortfolioPriceAlert {
                 asset_id: new_uuid_v7(),
                 symbol: "PETR4".to_string(),
@@ -875,7 +860,22 @@ mod tests {
             })
             .await
             .expect("handle_system_event");
-        assert_eq!(event_runs.len(), 1);
+        assert_eq!(event_quests.len(), 1);
+        let quest = &event_quests[0].quest;
+        assert_eq!(quest.agent_slug, "vanguard-aurum");
+        assert_eq!(quest.source, hermes_domain::QuestSource::Event);
+        assert_eq!(quest.status, hermes_domain::QuestStatus::Queued);
+        assert!(quest.input.contains("PETR4"));
+        assert!(event_quests[0].run.is_none());
+        assert_eq!(quest.attempts, 1);
+        assert!(quest.next_attempt_at.is_some());
+        assert!(
+            quest
+                .last_error
+                .as_deref()
+                .is_some_and(|e| e.contains("unreachable")),
+            "{quest:?}"
+        );
 
         // Clean up custom agent
         svc.delete_agent(artificer.agent.id)
@@ -1283,6 +1283,7 @@ mod tests {
             allowed_tools: Some(vec!["finance.*".to_string()]),
             bypass_approval_gate: false,
             requested_policy: None,
+            ..McpCallContext::default()
         };
         assert_eq!(
             evaluate_effective_autonomy_tier(fin_upsert, &serde_json::json!({}), &auto_ctx)

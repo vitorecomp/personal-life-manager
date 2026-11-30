@@ -106,14 +106,97 @@ pub enum AgentTriggerType {
     Webhook,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema, sqlx::Type)]
+/// A knight run's status: the Hermes gateway's run statuses (`GET /v1/runs/{id}`). Dry runs end
+/// `completed` at once. The pre-gateway names (`succeeded`, `awaiting_approval`) are still accepted
+/// on input (filters) and were renamed in the database by migration 0007.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, JsonSchema, sqlx::Type)]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum AgentRunStatus {
+    Queued,
     Running,
-    AwaitingApproval,
-    Succeeded,
+    #[serde(alias = "awaiting_approval")]
+    WaitingForApproval,
+    Stopping,
+    #[serde(alias = "succeeded")]
+    Completed,
     Failed,
+    Cancelled,
+    Interrupted,
+}
+
+impl AgentRunStatus {
+    pub const ACTIVE: [AgentRunStatus; 4] = [
+        AgentRunStatus::Queued,
+        AgentRunStatus::Running,
+        AgentRunStatus::WaitingForApproval,
+        AgentRunStatus::Stopping,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::WaitingForApproval => "waiting_for_approval",
+            Self::Stopping => "stopping",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    /// The gateway's status string (`started`, the 202 admission status, counts as `queued`).
+    pub fn from_gateway(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "queued" | "started" | "accepted" | "pending" => Some(Self::Queued),
+            "running" | "in_progress" => Some(Self::Running),
+            "waiting_for_approval" | "awaiting_approval" | "requires_action" => {
+                Some(Self::WaitingForApproval)
+            }
+            "stopping" => Some(Self::Stopping),
+            "completed" | "succeeded" | "success" | "done" => Some(Self::Completed),
+            "failed" | "error" => Some(Self::Failed),
+            "cancelled" | "canceled" => Some(Self::Cancelled),
+            "interrupted" | "expired" => Some(Self::Interrupted),
+            _ => None,
+        }
+    }
+
+    /// Whether the run has ended (no more events will change it).
+    pub fn is_final(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Cancelled | Self::Interrupted
+        )
+    }
+}
+
+impl std::fmt::Display for AgentRunStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// How a knight is drawn (`agents.gender`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema, sqlx::Type)]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum KnightGender {
+    #[default]
+    #[serde(alias = "MALE", alias = "Male", alias = "m")]
+    Male,
+    #[serde(alias = "FEMALE", alias = "Female", alias = "f")]
+    Female,
+}
+
+impl KnightGender {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Male => "male",
+            Self::Female => "female",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema, sqlx::FromRow)]
@@ -136,6 +219,21 @@ pub struct Agent {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// How the guild draws the knight.
+    #[serde(default)]
+    pub gender: KnightGender,
+    /// A champion runs on its own Hermes profile (`hermes_profile`, `knight-<slug>`) with its own
+    /// MCP identity; a default knight shares the main profile.
+    #[serde(default)]
+    pub is_champion: bool,
+    /// Extra standing instructions appended to the SOUL prompt.
+    #[serde(default)]
+    pub briefing: Option<String>,
+    /// `game_assets` rows (kind `knight`) for the portrait and the sprite sheet.
+    #[serde(default)]
+    pub portrait_asset_id: Option<Uuid>,
+    #[serde(default)]
+    pub sprite_asset_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema)]
@@ -175,6 +273,7 @@ pub struct CreateAgentRequest {
     pub sprite_sheet_id: Option<String>,
     #[serde(default)]
     pub grid_pos: KnightGridPos,
+    /// Ignored: the champion flow sets the profile (`knight-<slug>`).
     #[serde(alias = "profile_slug", alias = "profile")]
     pub hermes_profile: Option<String>,
     pub system_prompt: String,
@@ -188,6 +287,18 @@ pub struct CreateAgentRequest {
     pub is_mastermind_member: bool,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default)]
+    pub gender: Option<KnightGender>,
+    #[serde(default)]
+    pub briefing: Option<String>,
+    #[serde(default)]
+    pub portrait_asset_id: Option<Uuid>,
+    #[serde(default)]
+    pub sprite_asset_id: Option<Uuid>,
+    /// Create the knight as a champion (its own Hermes profile `knight-<slug>`, provisioned at once;
+    /// the knight is not created when provisioning fails).
+    #[serde(default)]
+    pub is_champion: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema)]
@@ -199,6 +310,7 @@ pub struct UpdateAgentRequest {
     pub crest_color: Option<String>,
     pub sprite_sheet_id: Option<String>,
     pub grid_pos: Option<KnightGridPos>,
+    /// Ignored: promote / demote set the profile.
     #[serde(alias = "profile_slug", alias = "profile")]
     pub hermes_profile: Option<String>,
     pub system_prompt: Option<String>,
@@ -207,6 +319,11 @@ pub struct UpdateAgentRequest {
     pub monthly_budget_cents: Option<i64>,
     pub is_mastermind_member: Option<bool>,
     pub enabled: Option<bool>,
+    pub gender: Option<KnightGender>,
+    /// `""` clears the briefing.
+    pub briefing: Option<String>,
+    pub portrait_asset_id: Option<Uuid>,
+    pub sprite_asset_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema, sqlx::FromRow)]
@@ -259,6 +376,28 @@ pub struct AgentRun {
     pub error_message: Option<String>,
     pub started_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
+    /// The quest this run carries out (`agent_quests`), if any.
+    #[serde(default)]
+    pub quest_id: Option<Uuid>,
+    /// The gateway's run id (`run_<hex>`) and transcript (`session_id`).
+    #[serde(default)]
+    pub gateway_run_id: Option<String>,
+    #[serde(default)]
+    pub gateway_session_id: Option<String>,
+    /// The Hermes profile the run went to (`None`: the main profile).
+    #[serde(default)]
+    pub gateway_profile: Option<String>,
+    /// Last gateway event sequence number applied (resume point of the follower).
+    #[serde(default)]
+    pub last_event_seq: Option<i64>,
+    /// The final answer (`run.completed.output`).
+    #[serde(default)]
+    pub output_text: Option<String>,
+    /// The open `approval.request` / `clarify.request` event while the run waits on the operator.
+    #[serde(default)]
+    pub pending_approval: Option<serde_json::Value>,
+    #[serde(default = "Utc::now")]
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema)]
@@ -266,6 +405,9 @@ pub struct DispatchAgentRequest {
     pub dry_run: Option<bool>,
     #[serde(alias = "input", alias = "prompt")]
     pub sample_input: Option<String>,
+    /// Continue this gateway session (transcript) instead of the knight's latest one.
+    #[serde(default)]
+    pub session_id: Option<String>,
     #[serde(default)]
     pub trigger_id: Option<Uuid>,
     #[serde(default)]

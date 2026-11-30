@@ -27,6 +27,8 @@ argon2 = "0.6.0"
 base64 = "0.22.1"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 chrono = { version = "0.4.45", features = ["serde"] }
+# Cron parsing for `agent_triggers.next_run_at` (already pulled in by tokio-cron-scheduler).
+croner = "3.0.1"
 dotenvy = "0.15.7"
 eventsource-stream = "0.2.3"
 futures = "0.3"

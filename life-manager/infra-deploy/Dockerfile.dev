@@ -1,7 +1,8 @@
 # =============================================================================
 # hermes-server dev image (podman-compose.dev.yml): the Rust toolchain plus watchexec, which rebuilds
-# and restarts the server whenever a file in the backend changes. Nothing is copied in: the backend
-# source is bind-mounted at run time and the build output lives in a named volume.
+# and restarts the server whenever a file in the backend changes, and node for the character
+# gallery's pixelator. Nothing is copied in: the backend source is bind-mounted at run time and the
+# build output lives in a named volume.
 # =============================================================================
 FROM docker.io/library/rust:1.95-slim-bookworm
 
@@ -15,5 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN cargo install --locked watchexec-cli@2.8.0 \
     && rm -rf /usr/local/cargo/registry
+
+# node runs the character gallery's pixelator (same major as the web build and the release image).
+COPY --from=docker.io/library/node:24-slim /usr/local/bin/node /usr/local/bin/node
+RUN node --version
 
 WORKDIR /workspace/backend

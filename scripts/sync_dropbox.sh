@@ -136,6 +136,8 @@ FILTERS=(
     --exclude "*.lock"            # crawler run locks
     --exclude "*-journal" --exclude "*-wal" --exclude "*-shm"   # SQLite temporary files
     --exclude "/database/hermes-mds/.env"   # secrets stay out, even if Hermes ever writes one
+    --exclude "/database/hermes-mds/**/.env"   # champion profiles: literal provider keys, MCP tokens
+    --exclude "/database/hermes-mds/profiles/.staging-*/**"   # champion profiles being written
 )
 COMMON=(--transfers 8 --checkers 16 --stats-one-line --stats 10s -v)
 [[ -t 1 ]] && COMMON+=(--progress)

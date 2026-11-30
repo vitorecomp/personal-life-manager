@@ -10,24 +10,100 @@ export type ActiveTimerResponse = {
     session?: TimeSession | null;
 };
 
+/**
+ * `POST /api/gallery/credits`.
+ */
+export type AddGalleryCreditsRequest = {
+    /**
+     * 1-1000.
+     */
+    add: number;
+};
+
 export type Agent = {
+    /**
+     * Extra standing instructions appended to the SOUL prompt.
+     */
+    briefing?: string | null;
     created_at: string;
     crest_color: string;
     enabled: boolean;
+    /**
+     * How the guild draws the knight.
+     */
+    gender?: KnightGender;
     grid_pos: KnightGridPos;
     hermes_profile?: string | null;
     id: string;
+    /**
+     * A champion runs on its own Hermes profile (`hermes_profile`, `knight-<slug>`) with its own
+     * MCP identity; a default knight shares the main profile.
+     */
+    is_champion?: boolean;
     is_mastermind_member: boolean;
     knight_archetype: KnightArchetype;
     model_config: unknown;
     monthly_budget_cents: number;
     name: string;
+    /**
+     * `game_assets` rows (kind `knight`) for the portrait and the sprite sheet.
+     */
+    portrait_asset_id?: string | null;
     slug: string;
+    sprite_asset_id?: string | null;
     sprite_sheet_id?: string | null;
     system_prompt: string;
     tools_policy: unknown;
     updated_at: string;
     version: number;
+};
+
+/**
+ * One quest on the board (`agent_quests`), with its knight's slug and name.
+ */
+export type AgentQuest = {
+    agent_id: string;
+    agent_name: string;
+    agent_slug: string;
+    /**
+     * Failed start attempts (gateway busy or unreachable).
+     */
+    attempts: number;
+    created_at: string;
+    dispatched_at?: string | null;
+    id: string;
+    /**
+     * The prompt sent to the gateway as the run's `input`.
+     */
+    input: string;
+    /**
+     * Why the last start attempt didn't happen (`gateway at capacity`, `knight paused`, ...).
+     */
+    last_error?: string | null;
+    /**
+     * Earliest next start attempt after a refusal (backoff).
+     */
+    next_attempt_at?: string | null;
+    /**
+     * Order on the board among queued quests (lower runs first).
+     */
+    position: number;
+    /**
+     * The run that carries the quest out, once dispatched.
+     */
+    run_id?: string | null;
+    /**
+     * Gateway session to continue (`None`: the knight's latest live session).
+     */
+    session_id?: string | null;
+    source: QuestSource;
+    status: QuestStatus;
+    /**
+     * Short label (the input's first line unless given).
+     */
+    title: string;
+    trigger_id?: string | null;
+    updated_at: string;
 };
 
 export type AgentQueueResponse = {
@@ -39,15 +115,41 @@ export type AgentRun = {
     error_message?: string | null;
     estimated_cost_usd: string;
     finished_at?: string | null;
+    /**
+     * The Hermes profile the run went to (`None`: the main profile).
+     */
+    gateway_profile?: string | null;
+    /**
+     * The gateway's run id (`run_<hex>`) and transcript (`session_id`).
+     */
+    gateway_run_id?: string | null;
+    gateway_session_id?: string | null;
     hermes_session_key?: string | null;
     id: string;
     input_tokens: number;
     is_dry_run: boolean;
+    /**
+     * Last gateway event sequence number applied (resume point of the follower).
+     */
+    last_event_seq?: number | null;
+    /**
+     * The final answer (`run.completed.output`).
+     */
+    output_text?: string | null;
     output_tokens: number;
+    /**
+     * The open `approval.request` / `clarify.request` event while the run waits on the operator.
+     */
+    pending_approval?: unknown;
+    /**
+     * The quest this run carries out (`agent_quests`), if any.
+     */
+    quest_id?: string | null;
     started_at: string;
     status: AgentRunStatus;
     steps_trace: unknown;
     trigger_id?: string | null;
+    updated_at?: string;
 };
 
 export type AgentRunFilter = {
@@ -57,7 +159,12 @@ export type AgentRunFilter = {
     status?: AgentRunStatus | null;
 };
 
-export type AgentRunStatus = 'running' | 'awaiting_approval' | 'succeeded' | 'failed';
+/**
+ * A knight run's status: the Hermes gateway's run statuses (`GET /v1/runs/{id}`). Dry runs end
+ * `completed` at once. The pre-gateway names (`succeeded`, `awaiting_approval`) are still accepted
+ * on input (filters) and were renamed in the database by migration 0007.
+ */
+export type AgentRunStatus = 'queued' | 'running' | 'waiting_for_approval' | 'stopping' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
 export type AgentTrigger = {
     agent_id: string;
@@ -114,6 +221,12 @@ export type ApiError = {
     error: 'conflict';
     message: string;
 } | {
+    error: 'insufficient_credits';
+    /**
+     * 402: not enough character gallery credits.
+     */
+    message: string;
+} | {
     error: 'cycle_detected';
     message: string;
 } | {
@@ -143,6 +256,30 @@ export type ApiTokenSummary = {
 };
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+/**
+ * `POST /api/guild/council/{id}/approve`.
+ */
+export type ApproveCouncilRequest = {
+    /**
+     * The deliverables to turn into quests (as drafted or edited; empty: minutes only).
+     */
+    deliverables?: Array<CouncilDeliverable>;
+};
+
+export type ApproveCouncilResponse = {
+    council: CouncilDetail;
+    /**
+     * Deliverables that could not become quests (knight paused, ...), or the minutes that could
+     * not be written.
+     */
+    errors: Array<string>;
+    /**
+     * Vault path of the minutes (`Reviews/Council/<date>-<slug>.md`).
+     */
+    minutes_path?: string | null;
+    quests: Array<EnqueueQuestResponse>;
+};
 
 export type ArenaZone = 'cron_watchtower' | 'event_ambush' | 'mastermind_council' | 'standby_barracks';
 
@@ -258,6 +395,30 @@ export type CandlestickBar = {
     volume: number;
 };
 
+/**
+ * What a promote / demote did.
+ */
+export type ChampionResponse = {
+    /**
+     * `provisioned` | `refreshed` | `rotated` | `demoted`.
+     */
+    action: string;
+    agent: AgentWithTelemetry;
+    /**
+     * The archive folder (`.archived/knight-<slug>-<timestamp>`) a demote (or a re-provision over a
+     * leftover folder) moved the profile to.
+     */
+    archived_as?: string | null;
+    /**
+     * The knight's Hermes profile (`knight-<slug>`) while it is a champion.
+     */
+    hermes_profile?: string | null;
+    /**
+     * The MCP server name in the profile's config.yaml (`plm`, then `plm_v2`, ... after rotations).
+     */
+    mcp_server_name?: string | null;
+};
+
 export type ChatStreamRequest = {
     high_level_mode?: boolean | null;
     mentions?: Array<string> | null;
@@ -304,6 +465,93 @@ export type CompanionOfflinePhrase = {
     trigger_context: TriggerContext;
     updated_at: string;
 };
+
+/**
+ * `guild_councils` row.
+ */
+export type Council = {
+    agent_ids: Array<string>;
+    approved_at?: string | null;
+    concluded_at?: string | null;
+    created_at: string;
+    /**
+     * The drafted (then approved) deliverables.
+     */
+    deliverables?: unknown;
+    id: string;
+    last_error?: string | null;
+    /**
+     * Vault path of the minutes (`Reviews/Council/<date>-<slug>.md`), once approved.
+     */
+    minutes_path?: string | null;
+    /**
+     * Quests queued on approval.
+     */
+    quest_ids: Array<string>;
+    rounds_done: number;
+    rounds_planned: number;
+    status: CouncilStatus;
+    topic: string;
+    updated_at: string;
+};
+
+/**
+ * One quest the council proposes (or the operator approves).
+ */
+export type CouncilDeliverable = {
+    agent_id: string;
+    input: string;
+    title: string;
+};
+
+/**
+ * `GET /api/guild/council/{id}`.
+ */
+export type CouncilDetail = Council & {
+    members: Array<CouncilMember>;
+    /**
+     * Whether this process is running its rounds right now.
+     */
+    running: boolean;
+    /**
+     * In speaking order (round, position).
+     */
+    turns: Array<CouncilTurn>;
+};
+
+/**
+ * A council participant.
+ */
+export type CouncilMember = {
+    id: string;
+    name: string;
+    slug: string;
+};
+
+export type CouncilStatus = 'deliberating' | 'open' | 'concluding' | 'concluded' | 'approved';
+
+/**
+ * `guild_council_turns` row: one knight speaking in one round.
+ */
+export type CouncilTurn = {
+    agent_id?: string | null;
+    agent_name: string;
+    agent_slug: string;
+    content?: string | null;
+    council_id: string;
+    created_at: string;
+    error?: string | null;
+    finished_at?: string | null;
+    id: string;
+    position: number;
+    quest_id?: string | null;
+    round: number;
+    run_id?: string | null;
+    status: CouncilTurnStatus;
+    updated_at: string;
+};
+
+export type CouncilTurnStatus = 'queued' | 'running' | 'completed' | 'failed' | 'skipped';
 
 export type Course = {
     certificate_url?: string | null;
@@ -394,16 +642,28 @@ export type CourseSyllabusResponse = {
 };
 
 export type CreateAgentRequest = {
+    briefing?: string | null;
     crest_color?: string;
     enabled?: boolean;
+    gender?: KnightGender | null;
     grid_pos?: KnightGridPos;
+    /**
+     * Ignored: the champion flow sets the profile (`knight-<slug>`).
+     */
     hermes_profile?: string | null;
+    /**
+     * Create the knight as a champion (its own Hermes profile `knight-<slug>`, provisioned at once;
+     * the knight is not created when provisioning fails).
+     */
+    is_champion?: boolean | null;
     is_mastermind_member?: boolean;
     knight_archetype: KnightArchetype;
     model_config?: unknown;
     monthly_budget_cents?: number;
     name: string;
+    portrait_asset_id?: string | null;
     slug?: string | null;
+    sprite_asset_id?: string | null;
     sprite_sheet_id?: string | null;
     system_prompt: string;
     tools_policy?: unknown;
@@ -421,6 +681,21 @@ export type CreateCompanionPhraseRequest = {
     animation_hint?: CompanionAnimationHint | null;
     phrase_text: string;
     trigger_context?: TriggerContext;
+};
+
+/**
+ * `POST /api/guild/council`.
+ */
+export type CreateCouncilRequest = {
+    /**
+     * 2-4 knights (UUIDs), in speaking order.
+     */
+    agent_ids: Array<string>;
+    /**
+     * Rounds to deliberate before waiting for the operator (default 2, 1-6).
+     */
+    rounds?: number | null;
+    topic: string;
 };
 
 export type CreateCourseLessonRequest = {
@@ -463,6 +738,42 @@ export type CreateDashboardRequest = {
     title: string;
 };
 
+/**
+ * `POST /api/gallery/jobs`: `count` characters, one credit each (reserved now, refunded when a
+ * job fails or is cancelled).
+ */
+export type CreateGalleryJobsRequest = {
+    archetype?: KnightArchetype | null;
+    /**
+     * Knight to dress in the look once approved (kind `knight` only).
+     */
+    assign_to_agent_id?: string | null;
+    /**
+     * 1-20, default 1.
+     */
+    count?: number | null;
+    /**
+     * `#RRGGBB` for the outfit's accents; default: the assigned knight's crest colour.
+     */
+    crest_color?: string | null;
+    gender?: GalleryGenderChoice | null;
+    kind: GalleryKind;
+    look?: VisitorLook | null;
+    pixelation?: GalleryPixelParamsPatch | null;
+    /**
+     * Extra direction for the image model (up to 500 characters).
+     */
+    style_notes?: string | null;
+};
+
+export type CreateGalleryJobsResponse = {
+    /**
+     * Credits left after the reservation.
+     */
+    balance: number;
+    jobs: Array<GalleryJob>;
+};
+
 export type CreateGameAssetRequest = {
     animations?: GameAnimationsPatch | null;
     /**
@@ -477,6 +788,19 @@ export type CreateGameAssetRequest = {
      */
     sheet_png_base64: string;
     tier: GameAssetTier;
+};
+
+/**
+ * `POST /api/hermes/gateway/sessions`.
+ */
+export type CreateGatewaySessionRequest = {
+    folder?: string | null;
+    /**
+     * Session id to use (the gateway makes one up otherwise).
+     */
+    id?: string | null;
+    origin?: string | null;
+    title?: string | null;
 };
 
 export type CreateGoalCheckinRequest = {
@@ -565,6 +889,18 @@ export type CreateProjectRequest = {
     goal_id?: string | null;
     name: string;
     status?: ProjectStatus;
+};
+
+/**
+ * `POST /api/agents/{id}/quests`.
+ */
+export type CreateQuestRequest = {
+    input: string;
+    /**
+     * Continue this gateway session instead of the knight's latest one.
+     */
+    session_id?: string | null;
+    title?: string | null;
 };
 
 export type CreateRoutineItemRequest = {
@@ -711,6 +1047,10 @@ export type DispatchAgentRequest = {
     dry_run?: boolean | null;
     estimated_cost_cents?: number | null;
     sample_input?: string | null;
+    /**
+     * Continue this gateway session (transcript) instead of the knight's latest one.
+     */
+    session_id?: string | null;
     tool_call?: ChatToolCallDirective | null;
     trigger_id?: string | null;
 };
@@ -728,6 +1068,14 @@ export type DistillVaultResponse = {
     path?: string;
     title: string;
     vault_note_path: string;
+};
+
+/**
+ * A queued quest, and the run when it could start right away.
+ */
+export type EnqueueQuestResponse = {
+    quest: AgentQuest;
+    run?: AgentRun | null;
 };
 
 export type FireProjectionResponse = {
@@ -799,10 +1147,263 @@ export type FlowStageSummary = {
     total_estimated_minutes: number;
 };
 
+/**
+ * `POST /api/hermes/gateway/sessions/{id}/fork`.
+ */
+export type ForkGatewaySessionRequest = {
+    id?: string | null;
+    title?: string | null;
+};
+
 export type ForkHermesSessionRequest = {
     new_session_key?: string | null;
     title?: string | null;
     turn_index?: number | null;
+};
+
+/**
+ * A look in the gallery (without its PNG bytes: `sheet_url`, `portrait_url`).
+ */
+export type GalleryAsset = {
+    archetype?: KnightArchetype | null;
+    /**
+     * The code-drawn placeholders shipped with the app (can't be deleted).
+     */
+    built_in: boolean;
+    created_at: string;
+    crest_color?: string | null;
+    frame_height: number;
+    frame_width: number;
+    gender: KnightGender;
+    /**
+     * A gallery job is still drawing it (it can't be reviewed or deleted yet).
+     */
+    generating: boolean;
+    id: string;
+    /**
+     * The job that made it (the active one while `generating`).
+     */
+    job_id?: string | null;
+    /**
+     * Built-in key (`knight-paladin-male`, `visitor-scribe-female`, ...); `null` for AI looks.
+     */
+    key?: string | null;
+    kind: GalleryKind;
+    look?: VisitorLook | null;
+    name: string;
+    /**
+     * `ai` or `placeholder`.
+     */
+    origin: string;
+    /**
+     * The settings it was pixelated with (used again by regenerations).
+     */
+    pixelation: GalleryPixelParams;
+    placeholder: boolean;
+    /**
+     * `/api/gallery/{id}/portrait.png?v=<updated_at ms>` (96×96).
+     */
+    portrait_url?: string | null;
+    pose_allowance: number;
+    pose_generations_used: number;
+    /**
+     * Pose generations left before the next one spends a credit.
+     */
+    poses_left: number;
+    sheet_height: number;
+    /**
+     * `/api/game/assets/{id}/sheet.png?v=<updated_at ms>` (288×384).
+     */
+    sheet_url: string;
+    sheet_width: number;
+    status: GalleryReviewStatus;
+    style_notes?: string | null;
+    tags: Array<string>;
+    updated_at: string;
+    /**
+     * Knights wearing it (sprite or portrait).
+     */
+    used_by: Array<GalleryAssetUser>;
+};
+
+/**
+ * `GET /api/gallery/{id}`: the look and its raw AI images.
+ */
+export type GalleryAssetDetail = GalleryAsset & {
+    sources: Array<GallerySource>;
+};
+
+/**
+ * A knight wearing a look (as its sprite and / or its portrait).
+ */
+export type GalleryAssetUser = {
+    id: string;
+    name: string;
+    slug: string;
+};
+
+export type GalleryCreditLogEntry = {
+    asset_id?: string | null;
+    at: string;
+    balance_after: number;
+    delta: number;
+    id: string;
+    job_id?: string | null;
+    note?: string | null;
+    reason: GalleryCreditReason;
+};
+
+/**
+ * Why the credit balance changed.
+ */
+export type GalleryCreditReason = 'added' | 'job_reserved' | 'job_refund' | 'pose_extension' | 'pose_refund';
+
+/**
+ * `GET /api/gallery/credits`.
+ */
+export type GalleryCredits = {
+    balance: number;
+    /**
+     * `NANOBANANA_DAILY_LIMIT`: image generations per UTC day (a hard cap over credits).
+     */
+    daily_limit: number;
+    generations_left_today: number;
+    /**
+     * `NANOBANANA_API` is set (otherwise jobs can't be queued).
+     */
+    generator_configured: boolean;
+    /**
+     * Newest first (the last 100 changes).
+     */
+    log: Array<GalleryCreditLogEntry>;
+    /**
+     * Pose generations one credit buys (16).
+     */
+    poses_per_credit: number;
+};
+
+/**
+ * The gender asked for in a generation request (`mixed` alternates female / male).
+ */
+export type GalleryGenderChoice = 'male' | 'female' | 'mixed';
+
+export type GalleryJob = {
+    /**
+     * The look being drawn (set once the job starts; `null` again if it failed).
+     */
+    asset_id?: string | null;
+    /**
+     * Image generations retried after an error.
+     */
+    attempts: number;
+    created_at: string;
+    error?: string | null;
+    finished_at?: string | null;
+    id: string;
+    /**
+     * A queued job waits until then (the daily limit resets at 00:00 UTC).
+     */
+    next_attempt_at?: string | null;
+    params: GalleryJobParams;
+    progress: GalleryJobProgress;
+    started_at?: string | null;
+    status: GalleryJobStatus;
+    updated_at: string;
+};
+
+/**
+ * What one gallery job draws (one character).
+ */
+export type GalleryJobParams = {
+    archetype?: KnightArchetype | null;
+    /**
+     * Knight to dress in the look once it is approved.
+     */
+    assign_to_agent_id?: string | null;
+    crest_color?: string | null;
+    /**
+     * The character's gender (resolved from `requested_gender`).
+     */
+    gender: KnightGender;
+    kind: GalleryKind;
+    look?: VisitorLook | null;
+    pixelation: GalleryPixelParams;
+    requested_gender: GalleryGenderChoice;
+    style_notes?: string | null;
+};
+
+/**
+ * Where a job is: `step` is `queued`, `prepare`, `reference`, `portrait`, `pose:<name>`,
+ * `assemble`, `done`, `waiting_daily_limit`, `failed` or `cancelled`; `done` of `total` steps.
+ */
+export type GalleryJobProgress = {
+    done: number;
+    step: string;
+    total: number;
+};
+
+export type GalleryJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+
+/**
+ * Who wears a look: a guild knight or a tavern visitor.
+ */
+export type GalleryKind = 'knight' | 'visitor';
+
+/**
+ * Pixelation settings (the web wizard's): palette size, dark outline, background tolerance,
+ * pixels eroded off the cut-out's edge.
+ */
+export type GalleryPixelParams = {
+    /**
+     * Palette size of the base, 4-24 (poses and the portrait reuse the base palette).
+     */
+    colors: number;
+    /**
+     * Pixels cut off the cut-out's outer edge (a halo of the background), 0-2.
+     */
+    erode: number;
+    outline: boolean;
+    /**
+     * How far a colour may be from the chroma-key background and still be removed, 0-160.
+     */
+    tolerance: number;
+};
+
+/**
+ * Pixelation settings in a request: any field may be left out (kept from the current ones).
+ */
+export type GalleryPixelParamsPatch = {
+    colors?: number | null;
+    erode?: number | null;
+    outline?: boolean | null;
+    tolerance?: number | null;
+};
+
+/**
+ * An AI pose of a character (rows of the sheet; `idle` comes from the base, `slump` from kneel).
+ */
+export type GalleryPose = 'walk_se' | 'walk_ne' | 'work' | 'kneel' | 'sleep' | 'victory';
+
+/**
+ * Review state: AI looks start `pending`; only `approved` looks are worn and offered.
+ */
+export type GalleryReviewStatus = 'pending' | 'approved' | 'rejected' | 'retired';
+
+/**
+ * One raw AI image kept for a look (`game_asset_sources`).
+ */
+export type GallerySource = {
+    bytes: number;
+    created_at: string;
+    mime: string;
+    /**
+     * `reference`, `portrait` or `pose:<name>`.
+     */
+    role: string;
+    /**
+     * `/api/gallery/{id}/sources/{role}.png?v=<created_at ms>`.
+     */
+    url: string;
 };
 
 /**
@@ -897,6 +1498,71 @@ export type GameGeneratePose = 'idle_alt' | 'hurt' | 'death_fall' | 'death_down'
 export type GameGenerateStep = 'reference' | 'pose';
 
 export type GatewayHealthMode = 'online' | 'offline_mock';
+
+/**
+ * `GET /api/hermes/gateway/sessions`.
+ */
+export type GatewaySessionList = {
+    data: Array<GatewaySessionView>;
+    error?: string | null;
+    /**
+     * False when the gateway couldn't be reached (`data` is then empty).
+     */
+    gateway_online: boolean;
+    has_more: boolean;
+    limit: number;
+    offset: number;
+};
+
+/**
+ * One gateway session row merged with its `session_meta`.
+ */
+export type GatewaySessionView = {
+    archived: boolean;
+    end_reason?: string | null;
+    ended_at?: string | null;
+    estimated_cost_usd?: number | null;
+    folder?: string | null;
+    id: string;
+    input_tokens?: number | null;
+    last_active?: string | null;
+    message_count?: number | null;
+    model?: string | null;
+    origin?: string | null;
+    output_tokens?: number | null;
+    owner_agent_id?: string | null;
+    owner_agent_slug?: string | null;
+    parent_session_id?: string | null;
+    pinned: boolean;
+    preview?: string | null;
+    /**
+     * `api_server`, `cli`, `telegram`, `hermes_browser`, ...
+     */
+    source?: string | null;
+    started_at?: string | null;
+    title?: string | null;
+    tool_call_count?: number | null;
+};
+
+/**
+ * `GET /api/hermes/gateway/sessions` query.
+ */
+export type GatewaySessionsQuery = {
+    /**
+     * Only sessions active within the last N minutes.
+     */
+    active_minutes?: number | null;
+    /**
+     * Include sessions archived in `session_meta` (default false).
+     */
+    include_archived?: boolean | null;
+    limit?: number | null;
+    offset?: number | null;
+    /**
+     * Only sessions of this gateway source (`api_server`, `cli`, `telegram`, ...).
+     */
+    source?: string | null;
+};
 
 /**
  * `POST /api/game/generate`. `reference`: `prompt` and/or `reference_png_base64` (an image of the
@@ -1013,6 +1679,185 @@ export type GridRect = {
     w: number;
     x: number;
     y: number;
+};
+
+export type GuildCapacity = {
+    /**
+     * Knight runs the gateway is working on now.
+     */
+    active: number;
+    /**
+     * Until when the gateway said it was full (429), if it did recently.
+     */
+    busy_until?: string | null;
+    /**
+     * `HERMES_GATEWAY_MAX_RUNS` when set (the gateway's `max_concurrent_runs`).
+     */
+    max?: number | null;
+};
+
+export type GuildKnight = {
+    archetype: KnightArchetype;
+    budget_left_pct: number;
+    crest_color: string;
+    current_quest_title?: string | null;
+    current_run?: GuildRunBrief | null;
+    /**
+     * Seconds since the current run started.
+     */
+    elapsed_s?: number | null;
+    enabled: boolean;
+    gender: KnightGender;
+    hermes_profile?: string | null;
+    id: string;
+    is_champion: boolean;
+    is_paused: boolean;
+    /**
+     * The last finished run's error, when the knight is `failed`.
+     */
+    last_error?: string | null;
+    /**
+     * The knight's look from the character gallery (its approved knight asset), else `null`.
+     */
+    look_asset_id?: string | null;
+    /**
+     * The knight is drawn with a code-drawn placeholder (no approved look, or a built-in gallery
+     * look): the hall tints its crest pixels; AI looks keep their own colours.
+     */
+    look_builtin: boolean;
+    name: string;
+    /**
+     * Open MCP approvals of the knight's runs plus a gateway approval/clarify its run waits on.
+     */
+    pending_approvals: number;
+    /**
+     * The code-drawn placeholder for the knight's archetype and gender
+     * (`knight-<archetype>-<gender>`, archetype in kebab case: `knight-lore-warden-female`), the
+     * key of the matching built-in gallery look.
+     */
+    placeholder_key: string;
+    /**
+     * `/api/gallery/{id}/portrait.png?v=…` of that look; `null`: draw `placeholder_key`.
+     */
+    portrait_url?: string | null;
+    queued_quests: number;
+    slug: string;
+    /**
+     * `/api/game/assets/{id}/sheet.png?v=…` (288×384 character sheet); `null`: draw
+     * `placeholder_key`.
+     */
+    sprite_url?: string | null;
+    state: GuildKnightState;
+    tokens_left_pct: number;
+};
+
+/**
+ * What a knight is doing, as the hall draws it.
+ */
+export type GuildKnightState = 'idle' | 'queued' | 'working' | 'waiting' | 'failed';
+
+/**
+ * Counts of [`ShrineItem`]s.
+ */
+export type GuildPendingCounts = {
+    /**
+     * MCP approvals of champions.
+     */
+    champion: number;
+    /**
+     * Gateway approval / clarify requests of knight runs.
+     */
+    gateway: number;
+    /**
+     * Pending MCP approvals (any identity).
+     */
+    mcp: number;
+    /**
+     * MCP approvals of the shared identity.
+     */
+    shared: number;
+    total: number;
+};
+
+/**
+ * Per-domain `READ` | `APPROVE` | `AUTO` for MCP calls made with the shared identity
+ * (`PLM_MCP_TOKEN`: the main Hermes profile, i.e. default knights and visitors). Reads always run;
+ * `READ` forbids writes, `APPROVE` sends them to the shrine, `AUTO` runs them with a 15-minute undo
+ * (finance writes and shell / SQL widgets still wait for approval). Default: `APPROVE` everywhere.
+ */
+export type GuildPolicy = {
+    courses: SkillPolicyMode;
+    dashboards: SkillPolicyMode;
+    finance: SkillPolicyMode;
+    goals: SkillPolicyMode;
+    routines: SkillPolicyMode;
+    servers: SkillPolicyMode;
+    todos: SkillPolicyMode;
+};
+
+/**
+ * The run a knight is on (compact).
+ */
+export type GuildRunBrief = {
+    gateway_run_id?: string | null;
+    gateway_session_id?: string | null;
+    id: string;
+    pending_approval?: unknown;
+    quest_id?: string | null;
+    started_at: string;
+    status: AgentRunStatus;
+};
+
+/**
+ * `GET /api/guild/state`.
+ */
+export type GuildState = {
+    capacity: GuildCapacity;
+    gateway_online: boolean;
+    generated_at: string;
+    knights: Array<GuildKnight>;
+    /**
+     * What waits on the operator, counted.
+     */
+    pending_approvals: GuildPendingCounts;
+    /**
+     * Per-domain `READ` | `APPROVE` | `AUTO` for the shared MCP identity.
+     */
+    policy: GuildPolicy;
+    queue: Array<AgentQuest>;
+    /**
+     * What waits on the operator, item by item (newest first): MCP approvals of any identity and
+     * the gateway approval / clarify requests knight runs wait on.
+     */
+    shrine: Array<ShrineItem>;
+    visitors: Array<GuildVisitor>;
+};
+
+/**
+ * A recent non-knight gateway session, drawn as a visitor in the tavern.
+ */
+export type GuildVisitor = {
+    gender: KnightGender;
+    last_active?: string | null;
+    look: VisitorLook;
+    /**
+     * An approved visitor look from the character gallery, picked by `seed` among those of this
+     * look and gender (else this look, else any visitor look); `null` when there is none.
+     */
+    look_asset_id?: string | null;
+    /**
+     * The visitor wears a built-in placeholder look (or none): tint it like the placeholders.
+     */
+    look_builtin: boolean;
+    portrait_url?: string | null;
+    /**
+     * Stable per session (from a hash of its id): picks the palette / variant.
+     */
+    seed: number;
+    session_id: string;
+    source?: string | null;
+    sprite_url?: string | null;
+    title?: string | null;
 };
 
 export type HabitFrequencyType = 'daily' | 'weekdays' | 'times_per_week';
@@ -1162,7 +2007,17 @@ export type ImportYoutubePlaylistRequest = {
     title_override?: string | null;
 };
 
+/**
+ * `KnightRunActivity.kind`.
+ */
+export type KnightActivityKind = 'tool_started' | 'tool_completed' | 'message' | 'approval_requested' | 'clarify_requested' | 'steered';
+
 export type KnightArchetype = 'paladin' | 'vanguard' | 'lore_warden' | 'inquisitor' | 'artificer';
+
+/**
+ * How a knight is drawn (`agents.gender`).
+ */
+export type KnightGender = 'male' | 'female';
 
 export type KnightGridPos = {
     x: number;
@@ -1222,6 +2077,11 @@ export type LoginResponse = {
 
 export type McpAutonomyTier = 'READ' | 'IMMEDIATE_UNDO' | 'REQUIRE_APPROVAL';
 
+/**
+ * Which identity made an MCP call (`pending_mcp_approvals.mcp_identity`).
+ */
+export type McpIdentityKind = 'human' | 'shared' | 'champion';
+
 export type McpUndoAction = {
     created_at: string;
     entity_id?: string | null;
@@ -1280,9 +2140,19 @@ export type PairingQrResponse = {
 };
 
 export type PendingMcpApproval = {
+    /**
+     * The champion knight whose MCP token made the call (a knight run's approvals are also linked
+     * through `agent_run_id`).
+     */
+    agent_id?: string | null;
     agent_run_id?: string | null;
     created_at: string;
     id: string;
+    /**
+     * Who made the call: `human`, `shared` (the main Hermes profile's token, under the guild policy)
+     * or `champion` (`None` on approvals older than the guild).
+     */
+    mcp_identity?: string | null;
     payload_json: unknown;
     resolved_at?: string | null;
     result_json?: unknown;
@@ -1364,6 +2234,35 @@ export type ProjectFlowTopologyResponse = {
 
 export type ProjectStatus = 'active' | 'paused' | 'completed' | 'archived';
 
+/**
+ * `POST /api/agents/{id}/promote` (body optional).
+ */
+export type PromoteAgentRequest = {
+    /**
+     * On a champion: issue a new MCP token (Hermes reconnects under a new server name, `plm_vN`).
+     */
+    rotate_token?: boolean | null;
+};
+
+/**
+ * `GET /api/quests` filters (default: queued quests only).
+ */
+export type QuestListQuery = {
+    agent_id?: string | null;
+    limit?: number | null;
+    status?: QuestStatus | null;
+};
+
+/**
+ * Where a quest came from (`agent_quests.source`).
+ */
+export type QuestSource = 'manual' | 'cron' | 'event' | 'webhook' | 'council' | 'recruit';
+
+/**
+ * `agent_quests.status`: waiting on the board, handed to the gateway (`run_id` set), or dropped.
+ */
+export type QuestStatus = 'queued' | 'dispatched' | 'cancelled';
+
 export type QuickCaptureParseRequest = {
     raw_input: string;
 };
@@ -1399,8 +2298,89 @@ export type RebalanceRecommendation = {
     target_weight_pct: string;
 };
 
+/**
+ * A knight drafted from a session (the forge's starting point).
+ */
+export type RecruitDraft = {
+    archetype: KnightArchetype;
+    gender: KnightGender;
+    /**
+     * The SOUL prompt (`system_prompt`).
+     */
+    instructions: string;
+    name: string;
+    source_session_id: string;
+};
+
+export type RecruitMode = 'new_knight' | 'hand_to';
+
+/**
+ * `POST /api/hermes/gateway/sessions/{id}/recruit`.
+ */
+export type RecruitRequest = {
+    /**
+     * `hand_to`: the knight (UUID or slug).
+     */
+    agent_id?: string | null;
+    /**
+     * `hand_to`: the quest's input (default: continue the conversation).
+     */
+    input?: string | null;
+    mode: RecruitMode;
+};
+
+export type RecruitResponse = {
+    draft?: RecruitDraft | null;
+    mode: RecruitMode;
+    quest?: EnqueueQuestResponse | null;
+    /**
+     * `hand_to` a champion: its runs live in its own profile's store, so the quest carries a copy of
+     * the transcript instead of continuing the session (which stays a visitor).
+     */
+    transcript_copied: boolean;
+};
+
+/**
+ * `POST /api/gallery/{id}/poses/{pose}/regenerate` (body optional).
+ */
+export type RegenerateGalleryPoseRequest = {
+    /**
+     * Extra direction for the image model (up to 500 characters).
+     */
+    notes?: string | null;
+};
+
 export type ReorderDashboardsRequest = {
     dashboard_ids: Array<string>;
+};
+
+/**
+ * `POST /api/gallery/{id}/repixelate`.
+ */
+export type RepixelateGalleryRequest = {
+    /**
+     * Preview only: return the PNGs without saving anything.
+     */
+    dry_run?: boolean;
+    params?: GalleryPixelParamsPatch | null;
+};
+
+export type RepixelateGalleryResponse = {
+    asset?: GalleryAssetDetail | null;
+    dry_run: boolean;
+    params: GalleryPixelParams;
+    /**
+     * `data:image/png;base64,...` of the 96×96 portrait.
+     */
+    portrait_data_url: string;
+    /**
+     * `data:image/png;base64,...` of the 288×384 sheet.
+     */
+    sheet_data_url: string;
+    /**
+     * Poses whose image could not be pixelated with these settings (the base stands in).
+     */
+    warnings: Array<string>;
 };
 
 export type ResolveMcpApprovalRequest = {
@@ -1496,6 +2476,34 @@ export type RoutineStackWithItems = Routine & {
 
 export type RoutineTimeSlot = 'morning' | 'afternoon' | 'shutdown' | 'evening' | 'custom';
 
+/**
+ * `POST /api/agent-runs/{id}/approval`: answer the run's `approval.request`.
+ */
+export type RunApprovalRequest = {
+    all?: boolean | null;
+    /**
+     * `once` | `session` | `always` | `deny`.
+     */
+    choice: string;
+    request_id?: string | null;
+};
+
+/**
+ * `POST /api/agent-runs/{id}/clarify`: answer the run's `clarify.request`.
+ */
+export type RunClarifyRequest = {
+    answer: string;
+    request_id?: string | null;
+};
+
+/**
+ * The gateway's answer to a run control, with the run as stored after it.
+ */
+export type RunControlResponse = {
+    gateway: unknown;
+    run: AgentRun;
+};
+
 export type ServerCheckType = 'tcp' | 'http';
 
 export type ServerNode = {
@@ -1527,7 +2535,72 @@ export type ServerSummaryResponse = {
     unknown: number;
 };
 
+/**
+ * App-side metadata of a gateway session (`session_meta`); the transcript lives in the gateway.
+ */
+export type SessionMeta = {
+    archived: boolean;
+    created_at: string;
+    folder?: string | null;
+    gateway_session_id: string;
+    /**
+     * `hermes_view` | `frieren_popover` | `knight_run` | `guild` | `council` | `recruit` | `external`.
+     */
+    origin: string;
+    /**
+     * The knight whose runs write this transcript (not a visitor).
+     */
+    owner_agent_id?: string | null;
+    pinned: boolean;
+    updated_at: string;
+};
+
 export type SessionOrigin = 'hermes_view' | 'frieren_popover' | 'knight_run';
+
+/**
+ * `POST /api/agents/{id}/look`: dress the knight in an approved knight look (`null`: back to
+ * its placeholder).
+ */
+export type SetAgentLookRequest = {
+    asset_id?: string | null;
+};
+
+/**
+ * One thing waiting on the operator.
+ */
+export type ShrineItem = {
+    /**
+     * The knight it is for (`None`: an MCP call of the shared identity no run can be tied to, or a
+     * person's).
+     */
+    agent_id?: string | null;
+    agent_name?: string | null;
+    agent_slug?: string | null;
+    approval_id?: string | null;
+    /**
+     * Gateway approvals: the accepted choices (`once`, `session`, `always`, `deny`).
+     */
+    choices: Array<string>;
+    created_at: string;
+    /**
+     * The approval id (MCP) or the agent run id (gateway).
+     */
+    id: string;
+    identity?: McpIdentityKind | null;
+    kind: ShrineItemKind;
+    /**
+     * The MCP arguments, or the gateway event.
+     */
+    payload: unknown;
+    run_id?: string | null;
+    /**
+     * One line for the card ("todos_create_task", "Dangerous command: recursive delete", ...).
+     */
+    summary: string;
+    tool_name?: string | null;
+};
+
+export type ShrineItemKind = 'mcp_approval' | 'gateway_approval' | 'gateway_clarify';
 
 export type SkillPolicyMode = 'READ' | 'APPROVE' | 'AUTO';
 
@@ -1557,6 +2630,13 @@ export type StartTimerRequest = {
     task_id?: string | null;
     timer_mode?: TimerMode;
     work_minutes?: number | null;
+};
+
+/**
+ * `POST /api/agent-runs/{id}/steer`: a message injected into the running turn.
+ */
+export type SteerRunRequest = {
+    message: string;
 };
 
 export type StopTimerRequest = {
@@ -1677,6 +2757,29 @@ export type SystemEvent = {
     status: string;
     timestamp: string;
     type: 'knight_run_updated';
+} | {
+    agent_id: string;
+    kind: KnightActivityKind;
+    preview?: string | null;
+    run_id: string;
+    timestamp: string;
+    tool?: string | null;
+    type: 'knight_run_activity';
+    verb?: string | null;
+} | {
+    asset_id?: string | null;
+    error?: string | null;
+    job_id: string;
+    progress: GalleryJobProgress;
+    status: string;
+    timestamp: string;
+    type: 'gallery_job_updated';
+} | {
+    council_id: string;
+    rounds_done: number;
+    status: string;
+    timestamp: string;
+    type: 'council_updated';
 } | {
     approval_id: string;
     session_key: string;
@@ -1811,16 +2914,26 @@ export type TurnOrderQueueItem = {
 };
 
 export type UpdateAgentRequest = {
+    /**
+     * `""` clears the briefing.
+     */
+    briefing?: string | null;
     crest_color?: string | null;
     enabled?: boolean | null;
+    gender?: KnightGender | null;
     grid_pos?: KnightGridPos | null;
+    /**
+     * Ignored: promote / demote set the profile.
+     */
     hermes_profile?: string | null;
     is_mastermind_member?: boolean | null;
     knight_archetype?: KnightArchetype | null;
     model_config?: unknown;
     monthly_budget_cents?: number | null;
     name?: string | null;
+    portrait_asset_id?: string | null;
     slug?: string | null;
+    sprite_asset_id?: string | null;
     sprite_sheet_id?: string | null;
     system_prompt?: string | null;
     tools_policy?: unknown;
@@ -1877,6 +2990,20 @@ export type UpdateDashboardRequest = {
 };
 
 /**
+ * `PATCH /api/gallery/{id}`.
+ */
+export type UpdateGalleryAssetRequest = {
+    /**
+     * 1-60 characters.
+     */
+    name?: string | null;
+    /**
+     * Replaces the tags: at most 12, each 1-32 characters (trimmed, lower-cased, deduplicated).
+     */
+    tags?: Array<string> | null;
+};
+
+/**
  * Any subset of the fields; replacing the sheet clears `placeholder`.
  */
 export type UpdateGameAssetRequest = {
@@ -1886,6 +3013,20 @@ export type UpdateGameAssetRequest = {
     name?: string | null;
     sheet_png_base64?: string | null;
     tier?: GameAssetTier | null;
+};
+
+/**
+ * `PATCH /api/hermes/gateway/sessions/{id}`: `title` goes to the gateway, the rest to
+ * `session_meta`.
+ */
+export type UpdateGatewaySessionRequest = {
+    archived?: boolean | null;
+    /**
+     * `""` clears the folder.
+     */
+    folder?: string | null;
+    pinned?: boolean | null;
+    title?: string | null;
 };
 
 export type UpdateGoalBlueprintPosRequest = {
@@ -1903,6 +3044,19 @@ export type UpdateGoalRequest = {
     target_date?: string | null;
     title?: string | null;
     why_motivation_md?: string | null;
+};
+
+/**
+ * `PUT /api/guild/policy`: the domains to change (the others keep their mode).
+ */
+export type UpdateGuildPolicyRequest = {
+    courses?: SkillPolicyMode | null;
+    dashboards?: SkillPolicyMode | null;
+    finance?: SkillPolicyMode | null;
+    goals?: SkillPolicyMode | null;
+    routines?: SkillPolicyMode | null;
+    servers?: SkillPolicyMode | null;
+    todos?: SkillPolicyMode | null;
 };
 
 export type UpdateHermesSessionRequest = {
@@ -1960,6 +3114,20 @@ export type UpdateProjectRequest = {
     goal_id?: string | null;
     name?: string | null;
     status?: ProjectStatus | null;
+};
+
+/**
+ * `PATCH /api/quests/{id}`: move a queued quest or cancel it. Moving: `before_quest_id` (the
+ * queued quest it goes in front of; `null` = the end of the board), resolved against the current
+ * board in one transaction, so concurrent changes can't misplace it (409 when that quest is no
+ * longer queued); or `position` (0-based index among queued quests, from the client's snapshot;
+ * kept for compatibility). `before_quest_id` wins when both are sent.
+ */
+export type UpdateQuestRequest = {
+    before_quest_id?: string | null;
+    position?: number | null;
+    status?: QuestStatus | null;
+    title?: string | null;
 };
 
 export type UpdateRetirementConfigRequest = {
@@ -2130,6 +3298,11 @@ export type VaultNoteSummary = {
     updated_at?: string | null;
 };
 
+/**
+ * How a visitor is drawn, from its session's source.
+ */
+export type VisitorLook = 'traveler' | 'courier' | 'scribe' | 'pilgrim';
+
 export type WaffleTile = {
     asset_class: AssetClass;
     symbol: string;
@@ -2225,6 +3398,125 @@ export type GetAgentRunResponses = {
 
 export type GetAgentRunResponse = GetAgentRunResponses[keyof GetAgentRunResponses];
 
+export type ApproveAgentRunData = {
+    body: RunApprovalRequest;
+    path: {
+        /**
+         * Agent run UUID
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/agent-runs/{run_id}/approval';
+};
+
+export type ApproveAgentRunResponses = {
+    /**
+     * Answer to the run's approval.request
+     */
+    200: RunControlResponse;
+};
+
+export type ApproveAgentRunResponse = ApproveAgentRunResponses[keyof ApproveAgentRunResponses];
+
+export type ClarifyAgentRunData = {
+    body: RunClarifyRequest;
+    path: {
+        /**
+         * Agent run UUID
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/agent-runs/{run_id}/clarify';
+};
+
+export type ClarifyAgentRunResponses = {
+    /**
+     * Answer to the run's clarify.request
+     */
+    200: RunControlResponse;
+};
+
+export type ClarifyAgentRunResponse = ClarifyAgentRunResponses[keyof ClarifyAgentRunResponses];
+
+export type SteerAgentRunData = {
+    body: SteerRunRequest;
+    path: {
+        /**
+         * Agent run UUID
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/agent-runs/{run_id}/steer';
+};
+
+export type SteerAgentRunResponses = {
+    /**
+     * Message injected into the running turn
+     */
+    200: RunControlResponse;
+};
+
+export type SteerAgentRunResponse = SteerAgentRunResponses[keyof SteerAgentRunResponses];
+
+export type StopAgentRunData = {
+    body?: never;
+    path: {
+        /**
+         * Agent run UUID
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/agent-runs/{run_id}/stop';
+};
+
+export type StopAgentRunErrors = {
+    /**
+     * The run has ended or never reached the gateway
+     */
+    409: ApiErrorBody;
+};
+
+export type StopAgentRunError = StopAgentRunErrors[keyof StopAgentRunErrors];
+
+export type StopAgentRunResponses = {
+    /**
+     * Stop requested on the gateway
+     */
+    200: RunControlResponse;
+};
+
+export type StopAgentRunResponse = StopAgentRunResponses[keyof StopAgentRunResponses];
+
+export type StreamAgentRunData = {
+    body?: never;
+    path: {
+        /**
+         * Agent run UUID
+         */
+        run_id: string;
+    };
+    query?: {
+        /**
+         * Resume after this sequence number (or the Last-Event-ID header)
+         */
+        last_seq?: number;
+    };
+    url: '/api/agent-runs/{run_id}/stream';
+};
+
+export type StreamAgentRunResponses = {
+    /**
+     * SSE: the gateway's run events (`id: N`, `data: {event, run_id, timestamp, ..., seq}`), or one `run.snapshot` event when the gateway has no stream for the run
+     */
+    200: string;
+};
+
+export type StreamAgentRunResponse = StreamAgentRunResponses[keyof StreamAgentRunResponses];
+
 export type ListAgentsData = {
     body?: never;
     path?: never;
@@ -2272,6 +3564,45 @@ export type GetAgentQueueResponses = {
 };
 
 export type GetAgentQueueResponse = GetAgentQueueResponses[keyof GetAgentQueueResponses];
+
+export type FireWebhookTriggerData = {
+    /**
+     * Any payload; appended to the quest input
+     */
+    body: string;
+    headers: {
+        /**
+         * The trigger's shared secret
+         */
+        'X-Webhook-Secret': string;
+    };
+    path: {
+        /**
+         * Webhook trigger UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/agents/triggers/{id}/webhook';
+};
+
+export type FireWebhookTriggerErrors = {
+    /**
+     * Missing or wrong secret
+     */
+    401: ApiErrorBody;
+};
+
+export type FireWebhookTriggerError = FireWebhookTriggerErrors[keyof FireWebhookTriggerErrors];
+
+export type FireWebhookTriggerResponses = {
+    /**
+     * Quest queued (and started when possible)
+     */
+    202: EnqueueQuestResponse;
+};
+
+export type FireWebhookTriggerResponse = FireWebhookTriggerResponses[keyof FireWebhookTriggerResponses];
 
 export type DeleteAgentData = {
     body?: never;
@@ -2334,6 +3665,36 @@ export type UpdateAgentResponses = {
 
 export type UpdateAgentResponse = UpdateAgentResponses[keyof UpdateAgentResponses];
 
+export type DemoteAgentData = {
+    body?: never;
+    path: {
+        /**
+         * Knight UUID or slug
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/agents/{id}/demote';
+};
+
+export type DemoteAgentErrors = {
+    /**
+     * Not a champion, or on a run
+     */
+    409: ApiErrorBody;
+};
+
+export type DemoteAgentError = DemoteAgentErrors[keyof DemoteAgentErrors];
+
+export type DemoteAgentResponses = {
+    /**
+     * Profile archived to profiles/.archived/; the knight is a default knight again
+     */
+    200: ChampionResponse;
+};
+
+export type DemoteAgentResponse = DemoteAgentResponses[keyof DemoteAgentResponses];
+
 export type DispatchAgentData = {
     body: DispatchAgentRequest;
     path: {
@@ -2346,14 +3707,128 @@ export type DispatchAgentData = {
     url: '/api/agents/{id}/dispatch';
 };
 
+export type DispatchAgentErrors = {
+    /**
+     * The knight is paused (disabled, in the barracks, or out of budget)
+     */
+    409: ApiErrorBody;
+};
+
+export type DispatchAgentError = DispatchAgentErrors[keyof DispatchAgentErrors];
+
 export type DispatchAgentResponses = {
     /**
-     * Executed live or dry-run Knight dispatch
+     * Dry run, or a live run that started (it proceeds on the gateway; follow it with /api/agent-runs/{id} or its stream)
      */
     200: AgentRun;
+    /**
+     * Live dispatch queued: the knight is busy or the gateway is full or down
+     */
+    202: EnqueueQuestResponse;
 };
 
 export type DispatchAgentResponse = DispatchAgentResponses[keyof DispatchAgentResponses];
+
+export type SetAgentLookData = {
+    body: SetAgentLookRequest;
+    path: {
+        /**
+         * Knight UUID or slug
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/agents/{id}/look';
+};
+
+export type SetAgentLookErrors = {
+    /**
+     * A visitor look
+     */
+    400: ApiErrorBody;
+    /**
+     * Unknown knight or look
+     */
+    404: ApiErrorBody;
+    /**
+     * The look is not approved
+     */
+    409: ApiErrorBody;
+};
+
+export type SetAgentLookError = SetAgentLookErrors[keyof SetAgentLookErrors];
+
+export type SetAgentLookResponses = {
+    /**
+     * The knight wears the look (sprite_asset_id and portrait_asset_id); null asset_id restores its placeholder
+     */
+    200: AgentWithTelemetry;
+};
+
+export type SetAgentLookResponse = SetAgentLookResponses[keyof SetAgentLookResponses];
+
+export type PromoteAgentData = {
+    /**
+     * Optional: `{rotate_token: true}` issues a new MCP token for a champion
+     */
+    body: PromoteAgentRequest;
+    path: {
+        /**
+         * Knight UUID or slug
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/agents/{id}/promote';
+};
+
+export type PromoteAgentErrors = {
+    /**
+     * Champions are not configured (HERMES_PROFILES_DIR, the main model)
+     */
+    409: ApiErrorBody;
+};
+
+export type PromoteAgentError = PromoteAgentErrors[keyof PromoteAgentErrors];
+
+export type PromoteAgentResponses = {
+    /**
+     * Champion profile provisioned (`provisioned`), rewritten (`refreshed`) or given a new MCP token (`rotated`)
+     */
+    200: ChampionResponse;
+};
+
+export type PromoteAgentResponse = PromoteAgentResponses[keyof PromoteAgentResponses];
+
+export type CreateAgentQuestData = {
+    body: CreateQuestRequest;
+    path: {
+        /**
+         * Knight UUID or slug
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/agents/{id}/quests';
+};
+
+export type CreateAgentQuestErrors = {
+    /**
+     * The knight is paused
+     */
+    409: ApiErrorBody;
+};
+
+export type CreateAgentQuestError = CreateAgentQuestErrors[keyof CreateAgentQuestErrors];
+
+export type CreateAgentQuestResponses = {
+    /**
+     * Queued quest, with its run when it could start at once
+     */
+    201: EnqueueQuestResponse;
+};
+
+export type CreateAgentQuestResponse = CreateAgentQuestResponses[keyof CreateAgentQuestResponses];
 
 export type ListRunsForAgentData = {
     body?: never;
@@ -3744,6 +5219,571 @@ export type CreatePortfolioSnapshotResponses = {
 
 export type CreatePortfolioSnapshotResponse = CreatePortfolioSnapshotResponses[keyof CreatePortfolioSnapshotResponses];
 
+export type ListGalleryAssetsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * knight | visitor
+         */
+        kind?: GalleryKind;
+        /**
+         * pending | approved | rejected | retired
+         */
+        status?: GalleryReviewStatus;
+        /**
+         * Knight looks made for this archetype
+         */
+        archetype?: KnightArchetype;
+        /**
+         * Visitor looks of this kind
+         */
+        look?: VisitorLook;
+        /**
+         * male | female
+         */
+        gender?: KnightGender;
+    };
+    url: '/api/gallery';
+};
+
+export type ListGalleryAssetsErrors = {
+    /**
+     * Unknown filter value
+     */
+    400: ApiErrorBody;
+};
+
+export type ListGalleryAssetsError = ListGalleryAssetsErrors[keyof ListGalleryAssetsErrors];
+
+export type ListGalleryAssetsResponses = {
+    /**
+     * Looks: AI ones first (newest first), then the 18 built-in placeholders; sheets at sheet_url (288x384), portraits at portrait_url (96x96)
+     */
+    200: Array<GalleryAsset>;
+};
+
+export type ListGalleryAssetsResponse = ListGalleryAssetsResponses[keyof ListGalleryAssetsResponses];
+
+export type GetGalleryCreditsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gallery/credits';
+};
+
+export type GetGalleryCreditsResponses = {
+    /**
+     * Balance, the last 100 changes, and the image model's daily limit
+     */
+    200: GalleryCredits;
+};
+
+export type GetGalleryCreditsResponse = GetGalleryCreditsResponses[keyof GetGalleryCreditsResponses];
+
+export type AddGalleryCreditsData = {
+    body: AddGalleryCreditsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/gallery/credits';
+};
+
+export type AddGalleryCreditsErrors = {
+    /**
+     * add must be 1-1000
+     */
+    400: ApiErrorBody;
+};
+
+export type AddGalleryCreditsError = AddGalleryCreditsErrors[keyof AddGalleryCreditsErrors];
+
+export type AddGalleryCreditsResponses = {
+    /**
+     * Credits added (1 credit = 1 character with 16 pose generations)
+     */
+    200: GalleryCredits;
+};
+
+export type AddGalleryCreditsResponse = AddGalleryCreditsResponses[keyof AddGalleryCreditsResponses];
+
+export type ListGalleryJobsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * queued | running | done | failed | cancelled
+         */
+        status?: GalleryJobStatus;
+    };
+    url: '/api/gallery/jobs';
+};
+
+export type ListGalleryJobsResponses = {
+    /**
+     * Open jobs first, then the newest (at most 100); live updates arrive as gallery_job_updated events on /api/events/stream
+     */
+    200: Array<GalleryJob>;
+};
+
+export type ListGalleryJobsResponse = ListGalleryJobsResponses[keyof ListGalleryJobsResponses];
+
+export type CreateGalleryJobsData = {
+    body: CreateGalleryJobsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/gallery/jobs';
+};
+
+export type CreateGalleryJobsErrors = {
+    /**
+     * Invalid count, kind / archetype / look mix, crest colour or style notes
+     */
+    400: ApiErrorBody;
+    /**
+     * insufficient_credits
+     */
+    402: ApiErrorBody;
+    /**
+     * Unknown assign_to_agent_id
+     */
+    404: ApiErrorBody;
+    /**
+     * not_configured: NANOBANANA_API is unset
+     */
+    503: ApiErrorBody;
+};
+
+export type CreateGalleryJobsError = CreateGalleryJobsErrors[keyof CreateGalleryJobsErrors];
+
+export type CreateGalleryJobsResponses = {
+    /**
+     * One queued job per character, one credit reserved each (refunded if the job fails or is cancelled)
+     */
+    201: CreateGalleryJobsResponse;
+};
+
+export type CreateGalleryJobsResponse2 = CreateGalleryJobsResponses[keyof CreateGalleryJobsResponses];
+
+export type CancelGalleryJobData = {
+    body?: never;
+    path: {
+        /**
+         * Job UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/jobs/{id}';
+};
+
+export type CancelGalleryJobErrors = {
+    /**
+     * Unknown job
+     */
+    404: ApiErrorBody;
+    /**
+     * Only queued jobs can be cancelled
+     */
+    409: ApiErrorBody;
+};
+
+export type CancelGalleryJobError = CancelGalleryJobErrors[keyof CancelGalleryJobErrors];
+
+export type CancelGalleryJobResponses = {
+    /**
+     * Cancelled (its credit is refunded)
+     */
+    200: GalleryJob;
+};
+
+export type CancelGalleryJobResponse = CancelGalleryJobResponses[keyof CancelGalleryJobResponses];
+
+export type GetGalleryJobData = {
+    body?: never;
+    path: {
+        /**
+         * Job UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/jobs/{id}';
+};
+
+export type GetGalleryJobErrors = {
+    /**
+     * Unknown job
+     */
+    404: ApiErrorBody;
+};
+
+export type GetGalleryJobError = GetGalleryJobErrors[keyof GetGalleryJobErrors];
+
+export type GetGalleryJobResponses = {
+    /**
+     * The job
+     */
+    200: GalleryJob;
+};
+
+export type GetGalleryJobResponse = GetGalleryJobResponses[keyof GetGalleryJobResponses];
+
+export type DeleteGalleryAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}';
+};
+
+export type DeleteGalleryAssetErrors = {
+    /**
+     * Unknown look
+     */
+    404: ApiErrorBody;
+    /**
+     * A built-in placeholder, still being generated, or worn by knights
+     */
+    409: ApiErrorBody;
+};
+
+export type DeleteGalleryAssetError = DeleteGalleryAssetErrors[keyof DeleteGalleryAssetErrors];
+
+export type DeleteGalleryAssetResponses = {
+    /**
+     * Deleted (with its raw images)
+     */
+    204: void;
+};
+
+export type DeleteGalleryAssetResponse = DeleteGalleryAssetResponses[keyof DeleteGalleryAssetResponses];
+
+export type GetGalleryAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Look (game asset) UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}';
+};
+
+export type GetGalleryAssetErrors = {
+    /**
+     * Unknown look
+     */
+    404: ApiErrorBody;
+};
+
+export type GetGalleryAssetError = GetGalleryAssetErrors[keyof GetGalleryAssetErrors];
+
+export type GetGalleryAssetResponses = {
+    /**
+     * The look and its raw AI images (sources)
+     */
+    200: GalleryAssetDetail;
+};
+
+export type GetGalleryAssetResponse = GetGalleryAssetResponses[keyof GetGalleryAssetResponses];
+
+export type UpdateGalleryAssetData = {
+    body: UpdateGalleryAssetRequest;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}';
+};
+
+export type UpdateGalleryAssetErrors = {
+    /**
+     * Name not 1-60 characters, more than 12 tags or a tag over 32 characters
+     */
+    400: ApiErrorBody;
+    /**
+     * Unknown look
+     */
+    404: ApiErrorBody;
+};
+
+export type UpdateGalleryAssetError = UpdateGalleryAssetErrors[keyof UpdateGalleryAssetErrors];
+
+export type UpdateGalleryAssetResponses = {
+    /**
+     * Renamed / retagged look
+     */
+    200: GalleryAssetDetail;
+};
+
+export type UpdateGalleryAssetResponse = UpdateGalleryAssetResponses[keyof UpdateGalleryAssetResponses];
+
+export type ApproveGalleryAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}/approve';
+};
+
+export type ApproveGalleryAssetErrors = {
+    /**
+     * Unknown look
+     */
+    404: ApiErrorBody;
+    /**
+     * Still being generated
+     */
+    409: ApiErrorBody;
+};
+
+export type ApproveGalleryAssetError = ApproveGalleryAssetErrors[keyof ApproveGalleryAssetErrors];
+
+export type ApproveGalleryAssetResponses = {
+    /**
+     * Approved (a look generated for a knight now dresses that knight)
+     */
+    200: GalleryAssetDetail;
+};
+
+export type ApproveGalleryAssetResponse = ApproveGalleryAssetResponses[keyof ApproveGalleryAssetResponses];
+
+export type GetGalleryPortraitData = {
+    body?: never;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Cache buster (updated_at, epoch milliseconds); ignored by the server
+         */
+        v?: string;
+    };
+    url: '/api/gallery/{id}/portrait.png';
+};
+
+export type GetGalleryPortraitErrors = {
+    /**
+     * Unknown look or no portrait yet
+     */
+    404: ApiErrorBody;
+};
+
+export type GetGalleryPortraitError = GetGalleryPortraitErrors[keyof GetGalleryPortraitErrors];
+
+export type GetGalleryPortraitResponses = {
+    /**
+     * 96x96 portrait PNG (Cache-Control: no-cache, ETag)
+     */
+    200: PngBytes;
+};
+
+export type GetGalleryPortraitResponse = GetGalleryPortraitResponses[keyof GetGalleryPortraitResponses];
+
+export type RegenerateGalleryPoseData = {
+    /**
+     * Optional extra direction
+     */
+    body: RegenerateGalleryPoseRequest;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+        /**
+         * portrait, walk_se, walk_ne, work, kneel, sleep or victory
+         */
+        pose: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}/poses/{pose}/regenerate';
+};
+
+export type RegenerateGalleryPoseErrors = {
+    /**
+     * Unknown pose or notes over 500 characters
+     */
+    400: ApiErrorBody;
+    /**
+     * insufficient_credits: the allowance is used up and there is no credit left
+     */
+    402: ApiErrorBody;
+    /**
+     * A built-in placeholder, no reference image, or still being generated
+     */
+    409: ApiErrorBody;
+    /**
+     * The new image could not be pixelated (the look is unchanged)
+     */
+    422: ApiErrorBody;
+    /**
+     * daily_limit: NANOBANANA_DAILY_LIMIT reached (Retry-After)
+     */
+    429: ApiErrorBody;
+    /**
+     * upstream: the image provider failed
+     */
+    502: ApiErrorBody;
+    /**
+     * not_configured: NANOBANANA_API is unset
+     */
+    503: ApiErrorBody;
+};
+
+export type RegenerateGalleryPoseError = RegenerateGalleryPoseErrors[keyof RegenerateGalleryPoseErrors];
+
+export type RegenerateGalleryPoseResponses = {
+    /**
+     * Redrawn from the reference, re-pixelated and saved (one pose generation used; past the allowance one credit buys 16 more)
+     */
+    200: GalleryAssetDetail;
+};
+
+export type RegenerateGalleryPoseResponse = RegenerateGalleryPoseResponses[keyof RegenerateGalleryPoseResponses];
+
+export type RejectGalleryAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}/reject';
+};
+
+export type RejectGalleryAssetErrors = {
+    /**
+     * Still being generated
+     */
+    409: ApiErrorBody;
+};
+
+export type RejectGalleryAssetError = RejectGalleryAssetErrors[keyof RejectGalleryAssetErrors];
+
+export type RejectGalleryAssetResponses = {
+    /**
+     * Rejected
+     */
+    200: GalleryAssetDetail;
+};
+
+export type RejectGalleryAssetResponse = RejectGalleryAssetResponses[keyof RejectGalleryAssetResponses];
+
+export type RepixelateGalleryAssetData = {
+    body: RepixelateGalleryRequest;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}/repixelate';
+};
+
+export type RepixelateGalleryAssetErrors = {
+    /**
+     * No raw AI images (built-in placeholders) or still being generated
+     */
+    409: ApiErrorBody;
+    /**
+     * The reference can't be cut out with these settings
+     */
+    422: ApiErrorBody;
+};
+
+export type RepixelateGalleryAssetError = RepixelateGalleryAssetErrors[keyof RepixelateGalleryAssetErrors];
+
+export type RepixelateGalleryAssetResponses = {
+    /**
+     * The sheet and portrait from the raw images with these settings (data URLs); saved unless dry_run
+     */
+    200: RepixelateGalleryResponse;
+};
+
+export type RepixelateGalleryAssetResponse = RepixelateGalleryAssetResponses[keyof RepixelateGalleryAssetResponses];
+
+export type RetireGalleryAssetData = {
+    body?: never;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}/retire';
+};
+
+export type RetireGalleryAssetErrors = {
+    /**
+     * Still being generated
+     */
+    409: ApiErrorBody;
+};
+
+export type RetireGalleryAssetError = RetireGalleryAssetErrors[keyof RetireGalleryAssetErrors];
+
+export type RetireGalleryAssetResponses = {
+    /**
+     * Retired (no longer worn or offered; approve brings it back)
+     */
+    200: GalleryAssetDetail;
+};
+
+export type RetireGalleryAssetResponse = RetireGalleryAssetResponses[keyof RetireGalleryAssetResponses];
+
+export type GetGallerySourceData = {
+    body?: never;
+    path: {
+        /**
+         * Look UUID
+         */
+        id: string;
+        /**
+         * reference.png, portrait.png or pose:<name>.png
+         */
+        file: string;
+    };
+    query?: never;
+    url: '/api/gallery/{id}/sources/{file}';
+};
+
+export type GetGallerySourceErrors = {
+    /**
+     * Unknown look or image
+     */
+    404: ApiErrorBody;
+};
+
+export type GetGallerySourceError = GetGallerySourceErrors[keyof GetGallerySourceErrors];
+
+export type GetGallerySourceResponses = {
+    /**
+     * A raw AI image as the model returned it (usually PNG)
+     */
+    200: PngBytes;
+};
+
+export type GetGallerySourceResponse = GetGallerySourceResponses[keyof GetGallerySourceResponses];
+
 export type ListGameAssetsData = {
     body?: never;
     path?: never;
@@ -4294,6 +6334,215 @@ export type CreateKeyResultResponses = {
 
 export type CreateKeyResultResponse = CreateKeyResultResponses[keyof CreateKeyResultResponses];
 
+export type ListCouncilsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Max councils (default 20)
+         */
+        limit?: number;
+    };
+    url: '/api/guild/council';
+};
+
+export type ListCouncilsResponses = {
+    /**
+     * Recent councils, newest first
+     */
+    200: Array<Council>;
+};
+
+export type ListCouncilsResponse = ListCouncilsResponses[keyof ListCouncilsResponses];
+
+export type CreateCouncilData = {
+    body: CreateCouncilRequest;
+    path?: never;
+    query?: never;
+    url: '/api/guild/council';
+};
+
+export type CreateCouncilErrors = {
+    /**
+     * A knight is paused
+     */
+    409: ApiErrorBody;
+};
+
+export type CreateCouncilError = CreateCouncilErrors[keyof CreateCouncilErrors];
+
+export type CreateCouncilResponses = {
+    /**
+     * The council, deliberating (its rounds run in the background)
+     */
+    201: CouncilDetail;
+};
+
+export type CreateCouncilResponse = CreateCouncilResponses[keyof CreateCouncilResponses];
+
+export type GetCouncilData = {
+    body?: never;
+    path: {
+        /**
+         * Council UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/guild/council/{id}';
+};
+
+export type GetCouncilResponses = {
+    /**
+     * The council with its members and turns
+     */
+    200: CouncilDetail;
+};
+
+export type GetCouncilResponse = GetCouncilResponses[keyof GetCouncilResponses];
+
+export type ApproveCouncilData = {
+    body: ApproveCouncilRequest;
+    path: {
+        /**
+         * Council UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/guild/council/{id}/approve';
+};
+
+export type ApproveCouncilErrors = {
+    /**
+     * Not waiting for approval
+     */
+    409: ApiErrorBody;
+};
+
+export type ApproveCouncilError = ApproveCouncilErrors[keyof ApproveCouncilErrors];
+
+export type ApproveCouncilResponses = {
+    /**
+     * Quests queued (source council) and minutes written to Reviews/Council/<date>-<slug>.md
+     */
+    200: ApproveCouncilResponse;
+};
+
+export type ApproveCouncilResponse2 = ApproveCouncilResponses[keyof ApproveCouncilResponses];
+
+export type ConcludeCouncilData = {
+    body?: never;
+    path: {
+        /**
+         * Council UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/guild/council/{id}/conclude';
+};
+
+export type ConcludeCouncilErrors = {
+    /**
+     * Still deliberating, or nobody spoke
+     */
+    409: ApiErrorBody;
+    /**
+     * The gateway could not draft usable deliverables
+     */
+    502: ApiErrorBody;
+};
+
+export type ConcludeCouncilError = ConcludeCouncilErrors[keyof ConcludeCouncilErrors];
+
+export type ConcludeCouncilResponses = {
+    /**
+     * Deliverables drafted by one chat completion (`deliverables`: [{agent_id, title, input}])
+     */
+    200: CouncilDetail;
+};
+
+export type ConcludeCouncilResponse = ConcludeCouncilResponses[keyof ConcludeCouncilResponses];
+
+export type CouncilNextRoundData = {
+    body?: never;
+    path: {
+        /**
+         * Council UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/guild/council/{id}/round';
+};
+
+export type CouncilNextRoundErrors = {
+    /**
+     * Concluding, approved, or at the round limit
+     */
+    409: ApiErrorBody;
+};
+
+export type CouncilNextRoundError = CouncilNextRoundErrors[keyof CouncilNextRoundErrors];
+
+export type CouncilNextRoundResponses = {
+    /**
+     * One more round started (or a council a restart left deliberating resumed)
+     */
+    200: CouncilDetail;
+};
+
+export type CouncilNextRoundResponse = CouncilNextRoundResponses[keyof CouncilNextRoundResponses];
+
+export type GetGuildPolicyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/guild/policy';
+};
+
+export type GetGuildPolicyResponses = {
+    /**
+     * Per-domain READ | APPROVE | AUTO of the shared MCP identity (default APPROVE)
+     */
+    200: GuildPolicy;
+};
+
+export type GetGuildPolicyResponse = GetGuildPolicyResponses[keyof GetGuildPolicyResponses];
+
+export type UpdateGuildPolicyData = {
+    body: UpdateGuildPolicyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/guild/policy';
+};
+
+export type UpdateGuildPolicyResponses = {
+    /**
+     * The whole policy after the change
+     */
+    200: GuildPolicy;
+};
+
+export type UpdateGuildPolicyResponse = UpdateGuildPolicyResponses[keyof UpdateGuildPolicyResponses];
+
+export type GetGuildStateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/guild/state';
+};
+
+export type GetGuildStateResponses = {
+    /**
+     * Knights (derived state, current run, budget), quest board, visitors, capacity, policy
+     */
+    200: GuildState;
+};
+
+export type GetGuildStateResponse = GetGuildStateResponses[keyof GetGuildStateResponses];
+
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -4341,6 +6590,287 @@ export type StreamHermesChatResponses = {
 };
 
 export type StreamHermesChatResponse = StreamHermesChatResponses[keyof StreamHermesChatResponses];
+
+export type ApproveGatewayRunData = {
+    body: RunApprovalRequest;
+    path: {
+        /**
+         * Gateway run id (the run_id of a session chat stream)
+         */
+        run_id: string;
+    };
+    query?: {
+        /**
+         * knight-<slug>: the run is on that champion's profile (default: the main profile)
+         */
+        profile?: string;
+    };
+    url: '/api/hermes/gateway/runs/{run_id}/approval';
+};
+
+export type ApproveGatewayRunErrors = {
+    /**
+     * The run has no pending approval
+     */
+    409: ApiErrorBody;
+};
+
+export type ApproveGatewayRunError = ApproveGatewayRunErrors[keyof ApproveGatewayRunErrors];
+
+export type ApproveGatewayRunResponses = {
+    /**
+     * The gateway's answer to the approval (once | session | always | deny)
+     */
+    200: unknown;
+};
+
+export type ClarifyGatewayRunData = {
+    body: RunClarifyRequest;
+    path: {
+        /**
+         * Gateway run id
+         */
+        run_id: string;
+    };
+    query?: {
+        /**
+         * knight-<slug> for a champion's run
+         */
+        profile?: string;
+    };
+    url: '/api/hermes/gateway/runs/{run_id}/clarify';
+};
+
+export type ClarifyGatewayRunResponses = {
+    /**
+     * The gateway's answer
+     */
+    200: unknown;
+};
+
+export type StopGatewayRunData = {
+    body?: never;
+    path: {
+        /**
+         * Gateway run id
+         */
+        run_id: string;
+    };
+    query?: {
+        /**
+         * knight-<slug> for a champion's run
+         */
+        profile?: string;
+    };
+    url: '/api/hermes/gateway/runs/{run_id}/stop';
+};
+
+export type StopGatewayRunResponses = {
+    /**
+     * Stop requested (the gateway's answer, e.g. {status: stopping})
+     */
+    200: unknown;
+};
+
+export type ListGatewaySessionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Gateway source: api_server, cli, telegram, ...
+         */
+        source?: string;
+        /**
+         * Only sessions active within N minutes
+         */
+        active_minutes?: number;
+        /**
+         * Page size (default 50, max 200)
+         */
+        limit?: number;
+        /**
+         * Page offset
+         */
+        offset?: number;
+        /**
+         * Include sessions archived in the app
+         */
+        include_archived?: boolean;
+    };
+    url: '/api/hermes/gateway/sessions';
+};
+
+export type ListGatewaySessionsResponses = {
+    /**
+     * Gateway sessions merged with app metadata
+     */
+    200: GatewaySessionList;
+};
+
+export type ListGatewaySessionsResponse = ListGatewaySessionsResponses[keyof ListGatewaySessionsResponses];
+
+export type CreateGatewaySessionData = {
+    body: CreateGatewaySessionRequest;
+    path?: never;
+    query?: never;
+    url: '/api/hermes/gateway/sessions';
+};
+
+export type CreateGatewaySessionResponses = {
+    /**
+     * New gateway session
+     */
+    201: GatewaySessionView;
+};
+
+export type CreateGatewaySessionResponse = CreateGatewaySessionResponses[keyof CreateGatewaySessionResponses];
+
+export type DeleteGatewaySessionData = {
+    body?: never;
+    path: {
+        /**
+         * Gateway session id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/hermes/gateway/sessions/{id}';
+};
+
+export type DeleteGatewaySessionResponses = {
+    /**
+     * Deleted in the gateway and in the app metadata
+     */
+    200: unknown;
+};
+
+export type UpdateGatewaySessionData = {
+    body: UpdateGatewaySessionRequest;
+    path: {
+        /**
+         * Gateway session id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/hermes/gateway/sessions/{id}';
+};
+
+export type UpdateGatewaySessionResponses = {
+    /**
+     * Session after the update
+     */
+    200: GatewaySessionView;
+};
+
+export type UpdateGatewaySessionResponse = UpdateGatewaySessionResponses[keyof UpdateGatewaySessionResponses];
+
+export type StreamGatewaySessionChatData = {
+    /**
+     * {message, ...} forwarded to the gateway as is
+     */
+    body: unknown;
+    path: {
+        /**
+         * Gateway session id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/hermes/gateway/sessions/{id}/chat/stream';
+};
+
+export type StreamGatewaySessionChatResponses = {
+    /**
+     * The gateway's SSE as is: run.started, assistant.delta, tool.*, approval.request, assistant.completed, run.completed, done
+     */
+    200: string;
+};
+
+export type StreamGatewaySessionChatResponse = StreamGatewaySessionChatResponses[keyof StreamGatewaySessionChatResponses];
+
+export type ForkGatewaySessionData = {
+    body: ForkGatewaySessionRequest;
+    path: {
+        /**
+         * Gateway session id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/hermes/gateway/sessions/{id}/fork';
+};
+
+export type ForkGatewaySessionResponses = {
+    /**
+     * The fork
+     */
+    201: GatewaySessionView;
+};
+
+export type ForkGatewaySessionResponse = ForkGatewaySessionResponses[keyof ForkGatewaySessionResponses];
+
+export type ListGatewaySessionMessagesData = {
+    body?: never;
+    path: {
+        /**
+         * Gateway session id
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Max messages (gateway default 500)
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+        /**
+         * oldest | latest
+         */
+        order?: string;
+    };
+    url: '/api/hermes/gateway/sessions/{id}/messages';
+};
+
+export type ListGatewaySessionMessagesResponses = {
+    /**
+     * The gateway's transcript page ({object, session_id, data, pagination})
+     */
+    200: unknown;
+};
+
+export type RecruitFromGatewaySessionData = {
+    body: RecruitRequest;
+    path: {
+        /**
+         * Gateway session id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/hermes/gateway/sessions/{id}/recruit';
+};
+
+export type RecruitFromGatewaySessionErrors = {
+    /**
+     * The gateway could not draft a usable knight
+     */
+    502: ApiErrorBody;
+};
+
+export type RecruitFromGatewaySessionError = RecruitFromGatewaySessionErrors[keyof RecruitFromGatewaySessionErrors];
+
+export type RecruitFromGatewaySessionResponses = {
+    /**
+     * new_knight: a drafted knight (not saved); hand_to: the quest continuing the session
+     */
+    200: RecruitResponse;
+};
+
+export type RecruitFromGatewaySessionResponse = RecruitFromGatewaySessionResponses[keyof RecruitFromGatewaySessionResponses];
 
 export type GetHermesGatewayHealthData = {
     body?: never;
@@ -4764,6 +7294,65 @@ export type UpdateProjectResponses = {
 };
 
 export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
+
+export type ListQuestsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * queued (default) | dispatched | cancelled
+         */
+        status?: QuestStatus;
+        /**
+         * Only this knight's quests
+         */
+        agent_id?: string;
+        /**
+         * Max quests (default 200)
+         */
+        limit?: number;
+    };
+    url: '/api/quests';
+};
+
+export type ListQuestsResponses = {
+    /**
+     * Quests in board order
+     */
+    200: Array<AgentQuest>;
+};
+
+export type ListQuestsResponse = ListQuestsResponses[keyof ListQuestsResponses];
+
+export type UpdateQuestData = {
+    body: UpdateQuestRequest;
+    path: {
+        /**
+         * Quest UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/quests/{id}';
+};
+
+export type UpdateQuestErrors = {
+    /**
+     * The quest is no longer queued
+     */
+    409: ApiErrorBody;
+};
+
+export type UpdateQuestError = UpdateQuestErrors[keyof UpdateQuestErrors];
+
+export type UpdateQuestResponses = {
+    /**
+     * Reordered, retitled or cancelled queued quest
+     */
+    200: AgentQuest;
+};
+
+export type UpdateQuestResponse = UpdateQuestResponses[keyof UpdateQuestResponses];
 
 export type GetReviewsWeeklyData = {
     body?: never;

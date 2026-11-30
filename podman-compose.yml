@@ -88,6 +88,18 @@ x-nanobanana-env: &nanobanana-env
   NANOBANANA_ENDPOINT: ${NANOBANANA_ENDPOINT:-}
   NANOBANANA_DAILY_LIMIT: ${NANOBANANA_DAILY_LIMIT:-}
 
+# Champion knights and the MCP identities (see .env.example): only for the processes that provision
+# champions and serve /mcp (hermes-intelligence and the monolith). PLM_MCP_TOKEN is the shared
+# identity's token (the main Hermes profile's mcp_servers entry); GEMINI_API_KEY is written literally
+# into each champion profile's .env (a profile .env can't read the container's environment).
+# PLM_MCP_URL is /mcp as the hermes container (host network) reaches it: the edge.
+x-champion-env: &champion-env
+  PLM_MCP_TOKEN: ${PLM_MCP_TOKEN:-}
+  PLM_MCP_URL: ${PLM_MCP_URL:-http://127.0.0.1:${PORT_PREFIX:-}8080/mcp}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  HERMES_CHAMPION_MODEL: ${HERMES_CHAMPION_MODEL:-}
+  HERMES_CHAMPION_PROVIDER: ${HERMES_CHAMPION_PROVIDER:-}
+
 # The operator account (seeded at startup by the platform).
 x-admin-env: &admin-env
   HERMES_ADMIN_USER: ${HERMES_ADMIN_USER:-operator}
@@ -289,16 +301,24 @@ services:
       test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8109/healthz || exit 1"
 
   # intelligence (:8110): Hermes chat, MCP (/mcp, /api/mcp), knights (the scheduler: exactly one copy), vault,
-  # companion. MCP tools run in the service owning their domain (and undo there), so only the vault is mounted.
+  # companion. MCP tools run in the service owning their domain (and undo there), so only the vault is mounted,
+  # plus the Hermes profiles folder (read-write: champion knights get their own profile there, archived to
+  # profiles/.archived/ when demoted) and the main Hermes config (read-only: champions copy its model block).
+  # A single-file mount keeps the file it saw when the container started: after changing the model in
+  # Hermes, recreate this service before promoting a champion.
   hermes-intelligence:
     <<: *hermes-service
     command: ["/app/server", "serve", "intelligence"]
     environment:
-      <<: [*hermes-env, *gateway-env, *nanobanana-env]
+      <<: [*hermes-env, *gateway-env, *nanobanana-env, *champion-env]
       HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8110
       DB_ROLE: svc_intelligence
+      HERMES_PROFILES_DIR: /app/hermes-profiles
+      HERMES_MAIN_CONFIG: /app/hermes-main-config.yaml
     volumes:
       - ${HERMES_DATA_DIR:-./data}/second-brain:/app/data/second-brain
+      - ${HERMES_DATA_DIR:-./data}/database/hermes-mds/profiles:/app/hermes-profiles
+      - ${HERMES_DATA_DIR:-./data}/database/hermes-mds/config.yaml:/app/hermes-main-config.yaml:ro
     healthcheck:
       <<: *healthcheck-timing
       test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8110/healthz || exit 1"
@@ -331,10 +351,13 @@ services:
     profiles: ["mono"]
     container_name: hermes_os_server
     environment:
-      <<: [*hermes-env, *gateway-env, *admin-env, *nanobanana-env]
+      <<: [*hermes-env, *gateway-env, *admin-env, *nanobanana-env, *champion-env]
       HERMES_SERVER_HOST: 0.0.0.0
       EVENT_BUS: local
       PORT: ${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}
+      # data/ is mounted whole: the champion profiles and the main Hermes config are inside it.
+      HERMES_PROFILES_DIR: /app/data/database/hermes-mds/profiles
+      HERMES_MAIN_CONFIG: /app/data/database/hermes-mds/config.yaml
     volumes:
       - ${HERMES_DATA_DIR:-./data}:/app/data
     healthcheck:

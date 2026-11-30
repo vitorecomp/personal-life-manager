@@ -70,8 +70,10 @@ mod tests {
     async fn migrations_and_seeded_defaults_apply_and_verify_immediately() {
         let test_db = TestDb::new().await;
 
-        // 1. Verify all 38 application tables exist in public schema (36 + 0005's
-        // internal_service_secret + 0006's game_assets)
+        // 1. Verify all 47 application tables exist in public schema (36 + 0005's
+        // internal_service_secret + 0006's game_assets + 0007's agent_quests and session_meta +
+        // 0008's guild_policy, guild_councils, guild_council_turns + 0009's game_asset_sources,
+        // gallery_credits, gallery_credit_log, gallery_jobs)
         let table_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.tables \
              WHERE table_schema = 'public' AND table_name != '_sqlx_migrations'",
@@ -79,7 +81,7 @@ mod tests {
         .fetch_one(&test_db.pool)
         .await
         .expect("count tables");
-        assert_eq!(table_count, 38, "Expected 38 application tables in public schema");
+        assert_eq!(table_count, 47, "Expected 47 application tables in public schema");
 
         // 2. Verify seeded operator password hash works immediately right after migration (before ensure_admin_user)
         let seeded_hash: String =

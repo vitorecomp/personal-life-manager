@@ -81,6 +81,38 @@ pub enum SystemEvent {
         status: String,
         timestamp: DateTime<Utc>,
     },
+    /// What a knight is doing right now (one per gateway tool / message / approval event),
+    /// for the guild's speech bubbles. `verb` is a short human phrase ("Searching vault…").
+    KnightRunActivity {
+        run_id: Uuid,
+        agent_id: Uuid,
+        kind: crate::guild::KnightActivityKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        verb: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<String>,
+        timestamp: DateTime<Utc>,
+    },
+    /// A character gallery job moved (queued, a step done, waiting for the daily limit, done,
+    /// failed, cancelled). `progress.step` names the step (`reference`, `pose:walk_se`, ...).
+    GalleryJobUpdated {
+        job_id: Uuid,
+        status: String,
+        progress: crate::gallery::GalleryJobProgress,
+        asset_id: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        timestamp: DateTime<Utc>,
+    },
+    /// A council changed (a turn started or ended, a round finished, concluded, approved).
+    CouncilUpdated {
+        council_id: Uuid,
+        status: String,
+        rounds_done: i32,
+        timestamp: DateTime<Utc>,
+    },
     McpApprovalRequired {
         approval_id: Uuid,
         session_key: String,

@@ -25,6 +25,7 @@ use hermes_domain::{
     dashboards::WidgetSourceKind,
     error::ApiError,
     events::SystemEvent,
+    guild::McpIdentityKind,
     hermes::{
         ApprovalStatus, McpAutonomyTier, McpUndoAction, PendingMcpApproval,
         ResolveMcpApprovalRequest,
@@ -54,6 +55,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use hermes_kit::auth::{MCP_TOKEN_PREFIX, extract_bearer_or_cookie_or_query_token, strip_bearer};
+
 use crate::service::IntelligenceService;
 
 pub const MCP_UNDO_TTL_MINUTES: i64 = 15;
@@ -80,6 +83,11 @@ pub struct McpCallContext {
     /// `/mcp` `tools/call` params). It can only make the outcome stricter (READ-only, approval,
     /// forbidden), never looser than what the trusted context alone yields.
     pub requested_policy: Option<Value>,
+    /// Who makes the call (recorded on approvals): a person, the shared identity (main Hermes
+    /// profile, guild policy) or a champion (its own token and `tools_policy`).
+    pub identity: McpIdentityKind,
+    /// The champion knight making the call.
+    pub agent_id: Option<Uuid>,
 }
 
 impl McpCallContext {
@@ -96,8 +104,30 @@ impl McpCallContext {
             allowed_tools: None,
             bypass_approval_gate: false,
             requested_policy: None,
+            identity: McpIdentityKind::Human,
+            agent_id: None,
         }
     }
+}
+
+/// Who calls `/mcp`, from the request's credential.
+#[derive(Debug, Clone, PartialEq)]
+pub enum McpCaller {
+    /// No MCP token: a person (PAT, web session, service token, or no credential on the LAN).
+    Human,
+    /// The shared token (`PLM_MCP_TOKEN`): the main Hermes profile (default knights, visitors).
+    Shared,
+    /// A champion knight's own token.
+    Champion {
+        agent_id: Uuid,
+        slug: String,
+        tools_policy: Value,
+    },
+}
+
+/// Whether a knight `tools_policy` leaves everything to the defaults (null, `{}`).
+fn policy_is_empty(policy: &Value) -> bool {
+    policy.is_null() || policy.as_object().is_some_and(|o| o.is_empty())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1265,6 +1295,101 @@ impl IntelligenceService {
         mcp_tool_catalog()
     }
 
+    /// Who calls `/mcp`: an MCP token (`plm_mcp_...`) is the shared identity (`PLM_MCP_TOKEN`,
+    /// constant-time comparison) or a champion (SHA-256 match on `agents.mcp_token_sha256`); an
+    /// unknown MCP token is refused (401). Anything else is a person: the auth middleware already
+    /// checked a PAT / session / service token, or the LAN needs none.
+    pub async fn resolve_mcp_caller(
+        &self,
+        headers: &axum::http::HeaderMap,
+        uri: &axum::http::Uri,
+    ) -> Result<McpCaller, ApiError> {
+        let (raw, _) = extract_bearer_or_cookie_or_query_token(headers, uri);
+        let Some(token) = raw.as_deref().map(strip_bearer).filter(|t| !t.is_empty()) else {
+            return Ok(McpCaller::Human);
+        };
+        if !token.starts_with(MCP_TOKEN_PREFIX) {
+            return Ok(McpCaller::Human);
+        }
+        if let Some(shared) = self.champions.shared_mcp_token.as_deref()
+            && crate::quests::constant_time_eq(shared.trim().as_bytes(), token.as_bytes())
+        {
+            return Ok(McpCaller::Shared);
+        }
+        let row: Option<(Uuid, String, Value)> = sqlx::query_as(
+            "SELECT id, slug, tools_policy FROM agents WHERE mcp_token_sha256 = $1 AND is_champion",
+        )
+        .bind(crate::champions::mcp_token_sha256(token))
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some((agent_id, slug, tools_policy)) => Ok(McpCaller::Champion {
+                agent_id,
+                slug,
+                tools_policy,
+            }),
+            None => Err(ApiError::unauthorized("Unknown or revoked MCP token")),
+        }
+    }
+
+    /// The gate context of a `/mcp` call by `caller`. The shared identity runs under the guild
+    /// policy; a champion under its `tools_policy` (the guild policy when it has none), its calls
+    /// tied to its current run. A caller-supplied policy / tool list still only tightens.
+    pub async fn mcp_context_for(
+        &self,
+        caller: &McpCaller,
+        session_key: Option<String>,
+        requested_policy: Option<Value>,
+        allowed_tools: Option<Vec<String>>,
+    ) -> Result<McpCallContext, ApiError> {
+        let session_key = session_key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+        let base = McpCallContext {
+            requested_policy,
+            allowed_tools,
+            ..McpCallContext::default()
+        };
+        Ok(match caller {
+            McpCaller::Human => McpCallContext {
+                session_key: session_key.unwrap_or_else(|| "mcp-direct".to_string()),
+                ..base
+            },
+            McpCaller::Shared => McpCallContext {
+                session_key: session_key.unwrap_or_else(|| "mcp-shared".to_string()),
+                knight_policy: Some(self.guild_policy().await?.to_policy_value()),
+                identity: McpIdentityKind::Shared,
+                ..base
+            },
+            McpCaller::Champion {
+                agent_id,
+                slug,
+                tools_policy,
+            } => {
+                let policy = if policy_is_empty(tools_policy) {
+                    self.guild_policy().await?.to_policy_value()
+                } else {
+                    tools_policy.clone()
+                };
+                let run_id: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM agent_runs WHERE agent_id = $1 AND is_dry_run = FALSE \
+                     AND status IN ('queued', 'running', 'waiting_for_approval', 'stopping') \
+                     ORDER BY started_at DESC LIMIT 1",
+                )
+                .bind(agent_id)
+                .fetch_optional(&self.pool)
+                .await?;
+                McpCallContext {
+                    session_key: session_key
+                        .unwrap_or_else(|| crate::quests::knight_session_key(slug)),
+                    agent_run_id: run_id,
+                    knight_policy: Some(policy),
+                    identity: McpIdentityKind::Champion,
+                    agent_id: Some(*agent_id),
+                    ..base
+                }
+            }
+        })
+    }
+
     pub async fn execute_mcp_tool_with_autonomy(
         &self,
         tool_name: &str,
@@ -1372,9 +1497,10 @@ impl IntelligenceService {
 
                 let approval: PendingMcpApproval = sqlx::query_as(
                     "INSERT INTO pending_mcp_approvals \
-                        (id, session_key, agent_run_id, tool_name, payload_json, status, created_at) \
-                     VALUES ($1, $2, $3, $4, $5, 'pending', $6) \
-                     RETURNING id, session_key, agent_run_id, tool_name, payload_json, status, result_json, created_at, resolved_at",
+                        (id, session_key, agent_run_id, tool_name, payload_json, status, created_at, \
+                         agent_id, mcp_identity) \
+                     VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8) \
+                     RETURNING *",
                 )
                 .bind(approval_id)
                 .bind(&session_key)
@@ -1382,6 +1508,8 @@ impl IntelligenceService {
                 .bind(spec.name)
                 .bind(&args)
                 .bind(now)
+                .bind(ctx.agent_id)
+                .bind(ctx.identity.as_str())
                 .fetch_one(&self.pool)
                 .await?;
 
@@ -1566,7 +1694,7 @@ impl IntelligenceService {
             "UPDATE pending_mcp_approvals \
              SET status = 'approved', resolved_at = NOW() \
              WHERE id = $1 AND status = 'pending' \
-             RETURNING id, session_key, agent_run_id, tool_name, payload_json, status, result_json, created_at, resolved_at",
+             RETURNING *",
         )
         .bind(approval_id)
         .fetch_optional(&self.pool)
@@ -1600,10 +1728,9 @@ impl IntelligenceService {
                 McpCallContext {
                     session_key: existing.session_key.clone(),
                     agent_run_id: existing.agent_run_id,
-                    knight_policy: None,
-                    allowed_tools: None,
                     bypass_approval_gate: true,
-                    requested_policy: None,
+                    agent_id: existing.agent_id,
+                    ..McpCallContext::default()
                 },
             )
             .await
@@ -1629,7 +1756,7 @@ impl IntelligenceService {
             "UPDATE pending_mcp_approvals \
              SET payload_json = $2, result_json = $3, resolved_at = NOW() \
              WHERE id = $1 \
-             RETURNING id, session_key, agent_run_id, tool_name, payload_json, status, result_json, created_at, resolved_at",
+             RETURNING *",
         )
         .bind(approval_id)
         .bind(&effective_payload)
@@ -1637,17 +1764,8 @@ impl IntelligenceService {
         .fetch_one(&self.pool)
         .await?;
 
-        // If this approval was linked to an Agent Studio Knight run in `awaiting_approval`, mark the run succeeded
-        if let Some(run_id) = updated.agent_run_id {
-            let _ = sqlx::query(
-                "UPDATE agent_runs SET status = 'succeeded', finished_at = COALESCE(finished_at, NOW()) \
-                 WHERE id = $1 AND status = 'awaiting_approval'",
-            )
-            .bind(run_id)
-            .execute(&self.pool)
-            .await;
-        }
-
+        // A knight run linked to the approval keeps going on the gateway (the tool call it made
+        // returned "pending approval"); its status follows the gateway, not this table.
         Ok(updated)
     }
 
@@ -1660,7 +1778,7 @@ impl IntelligenceService {
             "UPDATE pending_mcp_approvals \
              SET status = 'rejected', resolved_at = NOW() \
              WHERE id = $1 AND status = 'pending' \
-             RETURNING id, session_key, agent_run_id, tool_name, payload_json, status, result_json, created_at, resolved_at",
+             RETURNING *",
         )
         .bind(approval_id)
         .fetch_optional(&self.pool)
@@ -1668,16 +1786,6 @@ impl IntelligenceService {
         let Some(updated) = updated else {
             return Err(self.approval_not_pending_error(approval_id).await);
         };
-
-        if let Some(run_id) = updated.agent_run_id {
-            let _ = sqlx::query(
-                "UPDATE agent_runs SET status = 'failed', error_message = 'MCP approval rejected by operator', finished_at = COALESCE(finished_at, NOW()) \
-                 WHERE id = $1 AND status = 'awaiting_approval'",
-            )
-            .bind(run_id)
-            .execute(&self.pool)
-            .await;
-        }
 
         Ok(updated)
     }
@@ -1803,18 +1911,18 @@ impl ServerHandler for HermesMcpServer {
         context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<CallToolResponse, ErrorData>> + Send + '_ {
         let svc = self.service.clone();
-        let session_key = context
+        let parts = context
             .extensions
             .get::<axum::http::request::Parts>()
-            .and_then(|parts| {
-                parts
-                    .headers
-                    .get("x-hermes-session-key")
-                    .or_else(|| parts.headers.get("mcp-session-id"))
-                    .and_then(|v| v.to_str().ok())
-            })
-            .map(str::to_string)
-            .unwrap_or_else(|| "mcp-direct".to_string());
+            .cloned();
+        let session_key = parts.as_ref().and_then(|parts| {
+            parts
+                .headers
+                .get("x-hermes-session-key")
+                .or_else(|| parts.headers.get("mcp-session-id"))
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        });
 
         async move {
             let tool_name = request.name.as_ref();
@@ -1823,11 +1931,21 @@ impl ServerHandler for HermesMcpServer {
                 .map(Value::Object)
                 .unwrap_or_else(|| json!({}));
 
-            let ctx = McpCallContext::direct(session_key);
-            match svc
-                .execute_mcp_tool_with_autonomy(tool_name, args_val, ctx)
-                .await
-            {
+            let ctx = async {
+                let caller = match parts.as_ref() {
+                    Some(p) => svc.resolve_mcp_caller(&p.headers, &p.uri).await?,
+                    None => McpCaller::Human,
+                };
+                svc.mcp_context_for(&caller, session_key, None, None).await
+            };
+            let result = match ctx.await {
+                Ok(ctx) => {
+                    svc.execute_mcp_tool_with_autonomy(tool_name, args_val, ctx)
+                        .await
+                }
+                Err(e) => Err(e),
+            };
+            match result {
                 Ok(outcome) => {
                     let payload = outcome.to_json_value();
                     Ok(CallToolResult::structured(payload).into())
@@ -1835,6 +1953,7 @@ impl ServerHandler for HermesMcpServer {
                 Err(api_err) => {
                     let code = match api_err.status_code() {
                         400 | 422 => ErrorCode::INVALID_PARAMS,
+                        401 | 403 => ErrorCode(-32003),
                         404 => ErrorCode::METHOD_NOT_FOUND,
                         _ => ErrorCode::INTERNAL_ERROR,
                     };
@@ -1915,8 +2034,28 @@ async fn handle_hybrid_mcp_request(
         .get("x-hermes-session-key")
         .or_else(|| req.headers().get("mcp-session-id"))
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("mcp-direct")
-        .to_string();
+        .map(str::to_string);
+
+    // An MCP token must be one the app issued (the shared identity's or a champion's).
+    let caller = match state
+        .service
+        .resolve_mcp_caller(req.headers(), req.uri())
+        .await
+    {
+        Ok(caller) => caller,
+        Err(err) => {
+            let status = StatusCode::from_u16(err.status_code()).unwrap_or(StatusCode::UNAUTHORIZED);
+            return (
+                status,
+                axum::Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32003, "message": err.message(), "data": err.to_body() }
+                })),
+            )
+                .into_response();
+        }
+    };
 
     // If POST without `Mcp-Session-Id`, inspect JSON-RPC method to support direct stateless calls
     if method == axum::http::Method::POST && !has_session_id {
@@ -1977,20 +2116,20 @@ async fn handle_hybrid_mcp_request(
                         .get("allowed_tools")
                         .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok());
 
-                    let ctx = McpCallContext {
-                        session_key,
-                        agent_run_id: None,
-                        knight_policy: None,
-                        allowed_tools,
-                        bypass_approval_gate: false,
-                        requested_policy,
-                    };
-
-                    match state
+                    let outcome = match state
                         .service
-                        .execute_mcp_tool_with_autonomy(tool_name, arguments, ctx)
+                        .mcp_context_for(&caller, session_key, requested_policy, allowed_tools)
                         .await
                     {
+                        Ok(ctx) => {
+                            state
+                                .service
+                                .execute_mcp_tool_with_autonomy(tool_name, arguments, ctx)
+                                .await
+                        }
+                        Err(e) => Err(e),
+                    };
+                    match outcome {
                         Ok(outcome) => {
                             let val = outcome.to_json_value();
                             let call_result = CallToolResult::structured(val);
@@ -2007,7 +2146,7 @@ async fn handle_hybrid_mcp_request(
                         Err(err) => {
                             let code = match err.status_code() {
                                 400 | 422 => -32602,
-                                403 => -32003,
+                                401 | 403 => -32003,
                                 404 => -32601,
                                 _ => -32603,
                             };

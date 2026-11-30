@@ -21,7 +21,7 @@ flowchart TD
     subgraph Backend["2. Rust services (life-manager/backend/, one server binary, 127.0.0.1:8101-8110)"]
         PLAT["hermes-platform\nauth, SSE event stream, health,\nOpenAPI, static SPA"]
         DOM["hermes-sync, -todos, -routines, -goals,\n-courses, -finance, -dashboards, -servers\n(one per Life Ops domain)"]
-        INT["hermes-intelligence\nHermes chat, /mcp, knights,\nvault watcher, companion,\ngame assets + AI generator"]
+        INT["hermes-intelligence\nHermes chat, /mcp, the Guild,\nvault watcher, companion,\ngame assets, character gallery"]
     end
 
     subgraph AI["3. AI Gateway"]
@@ -206,6 +206,21 @@ run `podman-compose up -d --force-recreate hermes`.
 The dashboard is at [http://localhost:9119](http://localhost:9119) (`19119` with `PORT_PREFIX=1`;
 this machine only). The model is set in `data/database/hermes-mds/config.yaml`.
 
+To let Hermes use the app's tools (todos, routines, goals, finance... over `/mcp`), give it the shared
+MCP identity once: put `PLM_MCP_TOKEN=plm_mcp_<64 hex>` in `.env` (`echo "plm_mcp_$(openssl rand -hex 32)"`),
+add an `mcp_servers` entry to `data/database/hermes-mds/config.yaml`, then recreate `hermes` and
+`hermes-intelligence`:
+
+```yaml
+mcp_servers:
+  plm:
+    url: http://127.0.0.1:8080/mcp        # 18080 with PORT_PREFIX=1
+    headers:
+      Authorization: "Bearer ${PLM_MCP_TOKEN}"
+```
+
+Its calls then run under the guild policy (Config → GUILD; by default writes wait for your approval).
+
 #### SilverBullet: the vault in the browser
 The `silverbullet` service runs [SilverBullet](https://silverbullet.md), a web Markdown editor, over
 `data/second-brain/`, so you and Hermes edit the same notes. It understands `[[wikilinks]]` like
@@ -231,6 +246,41 @@ repository) directly.
 
 ---
 
+## 🏰 The Guild
+
+`/agents` (alias `/knights`, nav **GUILD**) is where the AI agents work: an isometric guild hall
+(`life-manager/apps/web/src/features/knights/`) drawn on a canvas, where each knight is a Hermes Agent
+worker. Give a knight a quest and it walks to the war table while the run streams in its side panel;
+you can steer it, queue a follow-up or stop it. When it asks for approval or a clarification, it
+kneels at the shrine until you answer. Quests wait on the quest board (drag to reorder) and come from
+you, cron schedules, webhooks, app events, councils and recruits. The gateway's other sessions
+(Telegram, the terminal, `/hermes`) walk in as visitors: open one, chat, end it, recruit it as a new
+knight or hand it to an existing one. A council seats 2 to 4 knights at the round table to discuss a
+topic; the deliverables you approve become quests and the minutes go to the vault.
+
+Every action goes through the backend, which drives the [Hermes gateway](https://github.com/NousResearch/hermes-agent)
+(`/v1/runs` and its events, `/api/sessions`); the browser never talks to Hermes or an AI provider.
+
+- **Knights** (the default) share the main Hermes profile: their own instructions per run, their
+  own memory scope, and the shared MCP identity under the guild policy.
+- **Champions** (a toggle in the forge, shown with a golden circle and sigil) get their own Hermes
+  profile, which the app writes into `data/database/hermes-mds/profiles/knight-<slug>/`, with their
+  own MCP token and tool policy. Demoting archives the profile instead of deleting it.
+
+### Character gallery
+
+Config → **GALLERY** keeps every look a knight or visitor can wear. Eighteen built-in looks (five
+knight archetypes and four visitor looks, each male and female) come with the app; you buy more
+with credits: **1 credit = 1 character with 16 pose generations** (the first 6 poses come out of
+those 16, the rest are for redrawing a pose you don't like; one more credit adds 16). Add credits in
+the panel, choose how many characters, the archetype or look and the gender, and the server's job
+worker draws them one at a time with the same Gemini image model as the monster wizard (a reference,
+a portrait, six poses), pixelates them with the codixel core and shows them filling in live. New
+looks wait for your review: approve, reject or retire them, rename and tag them, redraw a pose, or
+re-pixelate with other settings for free (the raw AI images are kept). Only approved looks can be
+worn; pick one in the forge. A failed job gives its credit back; `NANOBANANA_DAILY_LIMIT` still caps
+the generations per day.
+
 ## 🎮 Top-bar game & Config
 
 The web header carries a small pixel-art idle game (`life-manager/apps/web/src/features/companion/game/`) in a lane above its orange shelf:
@@ -238,7 +288,7 @@ The web header carries a small pixel-art idle game (`life-manager/apps/web/src/f
 - **Town**: when no monster is left, Frieren wanders a street whose buildings unlock with a level derived from completed tasks and focus time (nothing extra is stored).
 - The lane is 80 px tall; its expand toggle makes it about 150 px (the choice is kept in `localStorage`) and lets Frieren climb onto rooftops.
 
-`/config` (`life-manager/apps/web/src/features/config/`) has two tabs: **GAME** manages the monster sprite sheets, **UPLINK** holds the login, access-token and phone-pairing settings. A sheet is a PNG of 32×32 frames in three rows (idle, hurt, death), stored in Postgres (`game_assets`, migration `0006_game_assets.sql`, owned by the intelligence service) and served under `/api/game/assets`. Four built-in placeholder monsters are seeded at startup; they can be disabled or given new art, not deleted.
+`/config` (`life-manager/apps/web/src/features/config/`) has four tabs: **GAME** manages the monster sprite sheets, **GUILD** the guild policy, **GALLERY** the character looks and credits (see above), and **UPLINK** holds the login, access-token and phone-pairing settings. A sheet is a PNG of 32×32 frames in three rows (idle, hurt, death), stored in Postgres (`game_assets`, migration `0006_game_assets.sql`, owned by the intelligence service) and served under `/api/game/assets`. Four built-in placeholder monsters are seeded at startup; they can be disabled or given new art, not deleted.
 
 **`[✦ GENERATE WITH AI]`** makes a monster with Google's Gemini image model ("Nano Banana") in four steps you approve one by one: a reference image from your description (or your own upload), pixelation to 32×32 in the browser with the vendored [codixel](./life-manager/apps/web/src/features/config/codixel/) core (MIT), four poses of the same creature, then save. The server calls the model (`POST /api/game/generate`), so the key never reaches the browser. Set `NANOBANANA_API` in `.env` (optional: `NANOBANANA_MODEL`, `NANOBANANA_ENDPOINT`, `NANOBANANA_DAILY_LIMIT`; see `.env.example`) and recreate `hermes-intelligence` (or `hermes-server`). Without a key the generator answers 503 and the rest of the page keeps working.
 
@@ -272,7 +322,9 @@ The system is meant for a home Wi-Fi network you control: devices on the LAN are
   `REQUIRE_APPROVAL`). A caller's `tools_policy` can only make a tier stricter, never looser. Knights
   set to `AUTO` still need approval for finance writes and for creating or configuring `command`/`sql`
   widgets. The intelligence service applies the tiers, then hands the tool to the service that owns
-  its domain.
+  its domain. Hermes' calls with the shared token (`PLM_MCP_TOKEN`) follow the guild policy; a
+  champion's own token follows that knight's tool policy. Champion profiles hold their keys in a
+  `.env` that the Dropbox sync never uploads.
 - **Each service writes only its own tables.** All services share one PostgreSQL database, but each
   runs as its own role (`svc_<name>`, migration `0005_service_roles.sql`) that may write only the
   tables it owns; other domains' data is changed through the owning service. Services call each other

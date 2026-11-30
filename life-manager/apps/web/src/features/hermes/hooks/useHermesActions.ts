@@ -2,30 +2,43 @@ import { useCallback } from 'react';
 import {
   apiErrorStatus,
   approveMcpAction,
-  deleteHermesSession,
+  deleteGatewaySession,
   describeApiError,
   distillToVault,
-  forkHermesSession,
+  forkGatewaySession,
   rejectMcpAction,
   undoMcpAction,
-  updateHermesSession,
-  type HermesSessionDto,
+  updateGatewaySession,
+  type GatewaySessionView,
+  type UpdateGatewaySessionBody,
 } from '../api';
-import { newHermesSessionKey, parseComposerDraft, transcriptToMarkdown } from '../hermesModel';
+import { transcriptToMarkdown } from '../hermesModel';
+import { gatewayMessagesKey, gatewaySessionKey } from './useGatewayChat';
 import type { HermesData } from './useHermesData';
 
 /**
- * User actions of the Hermes workspace: sticky high-level mode, session CRUD / fork, sending a
- * chat turn, MCP undo / approve / reject, Distill to Vault and opening a citation.
+ * User actions of the Hermes workspace: gateway session rename / pin / folder / archive / fork /
+ * delete, sending a streamed turn (creating the session first for a fresh chat), MCP undo /
+ * approve / reject, Distill to Vault and opening a citation. Legacy sessions are read-only.
  */
 export function useHermesActions(data: HermesData) {
   const {
     queryClient,
-    activeSessionKey,
-    selectedProfileSlug,
+    select,
+    selection,
+    activeGatewayId,
+    activeLegacyKey,
+    activeTitle,
+    gatewaySessions,
+    setRailError,
     draft,
     setDraft,
-    setHighLevelOverrides,
+    isBusy,
+    send,
+    createSession,
+    turn,
+    inspectorMessages,
+    setOrbOn,
     setInspectorOpen,
     setSelectedNotePath,
     setDistillPending,
@@ -38,111 +51,84 @@ export function useHermesActions(data: HermesData) {
     setBusyApprovalId,
     setLocalApprovalStatus,
     setApprovalErrors,
-    selectSession,
-    sessions,
-    turn,
-    isBusy,
-    send,
-    activeSessionSummary,
-    messages,
-    highLevelMode,
   } = data;
 
-  // Toggle sticky high_level_mode (PATCH /api/hermes/sessions/{key})
-  const handleToggleHighLevelMode = async () => {
-    const next = !highLevelMode;
-    setHighLevelOverrides((prev) => ({ ...prev, [activeSessionKey]: next }));
-    if (activeSessionSummary) {
-      try {
-        await updateHermesSession(activeSessionKey, { high_level_mode: next });
-        queryClient.invalidateQueries({ queryKey: ['hermes-session', activeSessionKey] });
-        queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      } catch {
-        // Keep local toggle state if session row doesn't exist yet
+  const refreshSession = async (sessionId: string) => {
+    await queryClient.invalidateQueries({ queryKey: ['hermes-gateway-sessions'] });
+    await queryClient.invalidateQueries({ queryKey: gatewaySessionKey(sessionId) });
+  };
+
+  const patchSession = async (sessionId: string, patch: UpdateGatewaySessionBody, what: string) => {
+    setRailError(null);
+    try {
+      const updated = await updateGatewaySession(sessionId, patch);
+      queryClient.setQueryData(gatewaySessionKey(sessionId), updated);
+      await refreshSession(sessionId);
+    } catch (err) {
+      setRailError(describeApiError(err, `Could not ${what} the session`));
+    }
+  };
+
+  const handleToggleOrb = () => setOrbOn((v) => !v);
+
+  const handleRenameSession = (sessionId: string, title: string) =>
+    patchSession(sessionId, { title }, 'rename');
+
+  const handleTogglePinSession = (session: GatewaySessionView) =>
+    patchSession(session.id, { pinned: !session.pinned }, 'pin');
+
+  const handleToggleArchiveSession = (session: GatewaySessionView) =>
+    patchSession(session.id, { archived: !session.archived }, 'archive');
+
+  /** `""` clears the folder. */
+  const handleSetFolder = (sessionId: string, folder: string) =>
+    patchSession(sessionId, { folder: folder.trim() }, 'move');
+
+  /** Branches the whole transcript (the gateway ends the source session as `branched`). */
+  const handleForkSession = async (sessionId: string) => {
+    setRailError(null);
+    try {
+      const fork = await forkGatewaySession(sessionId);
+      queryClient.setQueryData(gatewaySessionKey(fork.id), fork);
+      await queryClient.invalidateQueries({ queryKey: ['hermes-gateway-sessions'] });
+      await queryClient.invalidateQueries({ queryKey: gatewaySessionKey(sessionId) });
+      select({ kind: 'gateway', id: fork.id });
+    } catch (err) {
+      setRailError(describeApiError(err, 'Could not fork the session'));
+    }
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    setRailError(null);
+    try {
+      await deleteGatewaySession(sessionId);
+      queryClient.removeQueries({ queryKey: gatewaySessionKey(sessionId), exact: true });
+      queryClient.removeQueries({ queryKey: gatewayMessagesKey(sessionId), exact: true });
+      await queryClient.invalidateQueries({ queryKey: ['hermes-gateway-sessions'] });
+      if (sessionId === activeGatewayId) {
+        const next = gatewaySessions.find((s) => s.id !== sessionId);
+        select(next ? { kind: 'gateway', id: next.id } : null);
       }
+    } catch (err) {
+      setRailError(describeApiError(err, 'Could not delete the session'));
     }
   };
 
-  // Session CRUD actions
-  const handleRenameSession = async (sessionKey: string, nextTitle: string) => {
-    try {
-      await updateHermesSession(sessionKey, { title: nextTitle });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', sessionKey] });
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const handleTogglePinSession = async (session: HermesSessionDto) => {
-    try {
-      await updateHermesSession(session.session_key, { pinned: !session.pinned });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', session.session_key] });
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const handleToggleArchiveSession = async (session: HermesSessionDto) => {
-    try {
-      await updateHermesSession(session.session_key, { archived: !session.archived });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', session.session_key] });
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const handleForkSession = async (sessionKey: string, turnIndex?: number) => {
-    try {
-      const forked = await forkHermesSession(sessionKey, {
-        turn_index: turnIndex,
-      });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      if (forked?.session_key) {
-        selectSession(forked.session_key);
-      }
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const handleDeleteSession = async (sessionKey: string) => {
-    try {
-      await deleteHermesSession(sessionKey);
-      await queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      if (sessionKey === activeSessionKey) {
-        const remaining = sessions.filter((s) => s.session_key !== sessionKey);
-        const fallbackKey = remaining[0]?.session_key ?? newHermesSessionKey();
-        selectSession(fallbackKey);
-      }
-    } catch {
-      // Ignore error
-    }
-  };
-
-  // Send chat turn
+  /** Streams one turn into the active gateway session (a fresh chat gets one created first). */
   const handleSend = async (rawMessage?: string) => {
     const text = (rawMessage ?? draft).trim();
-    if (!text || isBusy) return;
-    const parsed = parseComposerDraft(text);
-    const effectiveOrb = highLevelMode || parsed.commandActivatesOrb;
-    if (parsed.commandActivatesOrb && !highLevelMode) {
-      setHighLevelOverrides((prev) => ({ ...prev, [activeSessionKey]: true }));
+    if (!text || isBusy || selection?.kind === 'legacy') return;
+    let sessionId = activeGatewayId;
+    if (!sessionId) {
+      const created = await createSession();
+      if (!created) return;
+      sessionId = created.id;
     }
     setDraft('');
-    await send({
-      sessionKey: activeSessionKey,
-      text,
-      highLevelMode: effectiveOrb,
-      mentions: parsed.mentions,
-      slashCommand: parsed.slashSpec?.sendAsSlashCommand ? parsed.slashCommand : null,
-      profileSlug: selectedProfileSlug === 'default' ? null : selectedProfileSlug,
-    });
+    await send({ sessionId, text });
   };
 
-  // Undo handler with graceful 409 Conflict handling (F25-R10, F25-K03)
+  // Undo with graceful 409 Conflict handling (F25-R10, F25-K03)
   const handleUndo = async (undoId: string) => {
     setBusyUndoId(undoId);
     setUndoErrors((prev) => {
@@ -155,31 +141,23 @@ export function useHermesActions(data: HermesData) {
       setLocalUndoneIds((prev) => ({ ...prev, [undoId]: true }));
       setUndoNotes((prev) => ({ ...prev, [undoId]: 'Action reverted' }));
       await queryClient.invalidateQueries({ queryKey: ['mcp-undo'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', activeSessionKey] });
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
       await queryClient.invalidateQueries({ queryKey: ['routines'] });
       await queryClient.invalidateQueries({ queryKey: ['dashboards'] });
     } catch (err) {
-      const status = apiErrorStatus(err);
-      if (status === 409) {
+      if (apiErrorStatus(err) === 409) {
         // Already undone or window closed: mark reverted cleanly without unhandled error
         setLocalUndoneIds((prev) => ({ ...prev, [undoId]: true }));
-        setUndoNotes((prev) => ({
-          ...prev,
-          [undoId]: describeApiError(err, 'Already undone'),
-        }));
+        setUndoNotes((prev) => ({ ...prev, [undoId]: describeApiError(err, 'Already undone') }));
       } else {
-        setUndoErrors((prev) => ({
-          ...prev,
-          [undoId]: describeApiError(err, 'Failed to undo action'),
-        }));
+        setUndoErrors((prev) => ({ ...prev, [undoId]: describeApiError(err, 'Failed to undo action') }));
       }
     } finally {
       setBusyUndoId(null);
     }
   };
 
-  // Approve / Reject handlers (F25-R11)
+  // Approve / Reject (F25-R11)
   const handleApprove = async (approvalId: string, payloadOverride?: unknown) => {
     setBusyApprovalId(approvalId);
     setApprovalErrors((prev) => {
@@ -192,7 +170,6 @@ export function useHermesActions(data: HermesData) {
       setLocalApprovalStatus((prev) => ({ ...prev, [approvalId]: 'approved' }));
       await queryClient.invalidateQueries({ queryKey: ['mcp-approvals'] });
       await queryClient.invalidateQueries({ queryKey: ['mcp-undo'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', activeSessionKey] });
     } catch (err) {
       setApprovalErrors((prev) => ({
         ...prev,
@@ -214,7 +191,6 @@ export function useHermesActions(data: HermesData) {
       await rejectMcpAction(approvalId);
       setLocalApprovalStatus((prev) => ({ ...prev, [approvalId]: 'rejected' }));
       await queryClient.invalidateQueries({ queryKey: ['mcp-approvals'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', activeSessionKey] });
     } catch (err) {
       setApprovalErrors((prev) => ({
         ...prev,
@@ -225,29 +201,26 @@ export function useHermesActions(data: HermesData) {
     }
   };
 
-  // Distill to Vault Inbox handler (04:37, F25-R17)
+  // Distill to Vault Inbox (04:37, F25-R17): the transcript as Markdown, gateway or legacy alike.
   const handleDistillToVault = async (customTitle?: string) => {
     setDistillPending(true);
     setDistillError(null);
     try {
-      const title =
-        customTitle?.trim() ||
-        activeSessionSummary?.title ||
-        `Hermes Session ${activeSessionKey}`;
+      const sessionRef = activeGatewayId ?? activeLegacyKey ?? 'hermes-draft';
+      const title = customTitle?.trim() || activeTitle || `Hermes Session ${sessionRef}`;
       const exportMessages =
-        messages.length > 0
-          ? messages
+        inspectorMessages.length > 0
+          ? inspectorMessages
           : turn?.text
             ? [
                 { role: 'user' as const, rawRole: 'user', content: turn.userText },
                 { role: 'assistant' as const, rawRole: 'assistant', content: turn.text },
               ]
             : [{ role: 'assistant' as const, rawRole: 'assistant', content: draft || title }];
-      const contentMd = transcriptToMarkdown(title, activeSessionKey, exportMessages);
       const result = await distillToVault({
         title,
-        content_md: contentMd,
-        session_key: activeSessionKey,
+        content_md: transcriptToMarkdown(title, sessionRef, exportMessages),
+        session_key: sessionRef,
         tags: ['hermes', 'distilled'],
       });
       setLastDistilled(result);
@@ -259,17 +232,20 @@ export function useHermesActions(data: HermesData) {
     }
   };
 
-  // Open citation in Inspector Drawer
-  const handleSelectCitation = useCallback((notePath: string) => {
-    setInspectorOpen(true);
-    setSelectedNotePath(notePath);
-  }, []);
+  const handleSelectCitation = useCallback(
+    (notePath: string) => {
+      setInspectorOpen(true);
+      setSelectedNotePath(notePath);
+    },
+    [setInspectorOpen, setSelectedNotePath],
+  );
 
   return {
-    handleToggleHighLevelMode,
+    handleToggleOrb,
     handleRenameSession,
     handleTogglePinSession,
     handleToggleArchiveSession,
+    handleSetFolder,
     handleForkSession,
     handleDeleteSession,
     handleSend,

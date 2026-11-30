@@ -2,837 +2,603 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PrivacyMaskProvider } from '@hermes/ui';
 import { KnightsPage } from './KnightsPage';
-import { useEventStream } from '../../shared/api/useEventStream';
-import { FALLBACK_STARTER_KNIGHTS } from './knightsModel';
+import type { GuildKnight, GuildState } from './guildTypes';
 
-function EventStreamHarness() {
-  useEventStream();
-  return <KnightsPage />;
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+const knight = (over: Partial<GuildKnight>): GuildKnight => ({
+  id: 'k0',
+  slug: 'k0',
+  name: 'K0',
+  archetype: 'paladin',
+  gender: 'male',
+  is_champion: false,
+  crest_color: '#d94a4a',
+  enabled: true,
+  is_paused: false,
+  state: 'idle',
+  budget_left_pct: 80,
+  tokens_left_pct: 70,
+  pending_approvals: 0,
+  queued_quests: 0,
+  ...over,
+});
+
+const quest = (id: string, agent: GuildKnight, title: string) => ({
+  id,
+  agent_id: agent.id,
+  agent_slug: agent.slug,
+  agent_name: agent.name,
+  title,
+  input: title,
+  position: 0,
+  status: 'queued' as const,
+  source: 'manual' as const,
+  attempts: 0,
+  created_at: '2026-11-30T10:00:00Z',
+  updated_at: '2026-11-30T10:00:00Z',
+});
+
+const CHRONOS = knight({
+  id: 'k1',
+  slug: 'sir-chronos',
+  name: 'Sir Chronos',
+  is_champion: true,
+  hermes_profile: 'knight-sir-chronos',
+  state: 'working',
+  current_run: { id: 'r1', status: 'running', started_at: '2026-11-30T10:00:00Z', gateway_session_id: 'sess_k1' },
+  current_quest_title: 'Morning pulse',
+  elapsed_s: 95,
+  budget_left_pct: 72,
+  tokens_left_pct: 64,
+});
+const LYRA = knight({
+  id: 'k2',
+  slug: 'lyra',
+  name: 'Lyra',
+  archetype: 'lore_warden',
+  gender: 'female',
+  crest_color: '#8a4fc9',
+  state: 'waiting',
+  pending_approvals: 1,
+  current_run: {
+    id: 'r2',
+    status: 'waiting_for_approval',
+    started_at: '2026-11-30T10:00:00Z',
+    pending_approval: { kind: 'approval', event: { command: 'rm -rf build', description: 'Dangerous command', choices: ['once', 'session', 'always', 'deny'] } },
+  },
+});
+const BRANN = knight({ id: 'k3', slug: 'brann', name: 'Brann', archetype: 'vanguard' });
+const MIRA = knight({
+  id: 'k4',
+  slug: 'mira',
+  name: 'Mira',
+  archetype: 'inquisitor',
+  gender: 'female',
+  state: 'waiting',
+  current_run: { id: 'r4', status: 'waiting_for_approval', started_at: '2026-11-30T10:00:00Z', pending_approval: { kind: 'clarify', event: { question: 'Which week?' } } },
+});
+
+function makeState(over: Partial<GuildState> = {}): GuildState {
+  return {
+    knights: [CHRONOS, LYRA, BRANN, MIRA],
+    queue: [quest('q1', BRANN, 'Scan alerts'), quest('q2', CHRONOS, 'Weekly review'), quest('q3', BRANN, 'Prune notes')],
+    visitors: [{ session_id: 'sess_v1', source: 'telegram', title: 'Trip to Lisbon', look: 'traveler', gender: 'male', seed: 1 }],
+    capacity: { active: 1, max: 4 },
+    policy: { todos: 'APPROVE', finance: 'APPROVE' },
+    gateway_online: true,
+    generated_at: '2026-11-30T10:00:00Z',
+    ...over,
+  };
 }
 
-function renderKnightsPage() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
-      },
-    },
-  });
+const agentRow = (k: GuildKnight) => ({
+  id: k.id,
+  slug: k.slug,
+  name: k.name,
+  knight_archetype: k.archetype,
+  gender: k.gender,
+  is_champion: k.is_champion,
+  hermes_profile: k.hermes_profile ?? null,
+  briefing: k.is_champion ? 'Own the pulse.' : null,
+  crest_color: k.crest_color,
+  grid_pos: { x: 0, y: 0 },
+  system_prompt: 'Do the work.',
+  model_config: { thinking_effort: 'medium' },
+  tools_policy: { 'todos.*': 'AUTO' },
+  monthly_budget_cents: 500,
+  is_mastermind_member: false,
+  enabled: true,
+  version: 1,
+  created_at: '2026-11-01T00:00:00Z',
+  updated_at: '2026-11-01T00:00:00Z',
+});
 
+// ---------------------------------------------------------------------------
+// Mocks
+// ---------------------------------------------------------------------------
+
+interface Call {
+  method: string;
+  url: string;
+  body: any;
+}
+
+type Listener = (e: MessageEvent) => void;
+
+class MockEventSource {
+  static instances: MockEventSource[] = [];
+  url: string;
+  closed = false;
+  listeners: Record<string, Listener[]> = {};
+  constructor(url: string) {
+    this.url = url;
+    MockEventSource.instances.push(this);
+  }
+  addEventListener(type: string, fn: Listener) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+  removeEventListener(type: string, fn: Listener) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== fn);
+  }
+  close() {
+    this.closed = true;
+  }
+  emit(data: unknown, type = 'message') {
+    const event = new MessageEvent(type, { data: JSON.stringify(data) });
+    for (const fn of this.listeners[type] ?? []) fn(event);
+  }
+}
+
+function sseResponse(frames: Array<[string, unknown]>): Response {
+  const text = frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
+  return new Response(text, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+const galleryLook = (id: string, archetype: string, gender: string, usedBy: Array<{ id: string; name: string }> = []) => ({
+  id,
+  kind: 'knight',
+  name: `Look ${id}`,
+  status: 'approved',
+  built_in: false,
+  placeholder: false,
+  meta: { archetype, gender },
+  tags: [],
+  used_by: usedBy,
+  sheet_url: `/api/game/assets/${id}/sheet.png`,
+  portrait_url: `/api/gallery/${id}/portrait.png`,
+});
+
+const GALLERY_LOOKS = [
+  galleryLook('look-v1', 'vanguard', 'male', [{ id: 'k1', name: 'Sir Chronos' }]),
+  galleryLook('look-v2', 'vanguard', 'male'),
+  galleryLook('look-p1', 'paladin', 'male'),
+  galleryLook('look-vf', 'vanguard', 'female'),
+];
+
+function stubApi(initial: GuildState = makeState()) {
+  const calls: Call[] = [];
+  let state = initial;
+  let councilTurns: unknown[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ method, url, body });
+    const json = (b: unknown, status = 200) => new Response(b === null ? null : JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+    const path = url.split('?')[0]!;
+    if (path === '/api/guild/state') return json(state);
+    if (path === '/api/mcp/approvals') {
+      return json([{ id: 'a1', session_key: 'guild', tool_name: 'todos_create_task', payload_json: { title: 'Dentist' }, status: 'pending', agent_run_id: null, created_at: '' }]);
+    }
+    if (path === '/api/agent-runs') {
+      return json([{ id: 'r0', agent_id: 'k1', status: 'completed', started_at: '2026-11-29T08:00:00Z', finished_at: '2026-11-29T08:01:00Z', output_text: 'Yesterday went fine.' }]);
+    }
+    if (/^\/api\/agent-runs\/[^/]+\/(steer|stop|approval|clarify)$/.test(path)) return json({ run: {}, gateway: {} });
+    if (path === '/api/agents' && method === 'POST') return json({ ...agentRow(knight({ id: 'k-new', slug: body.slug, name: body.name })) }, 201);
+    const agent = path.match(/^\/api\/agents\/([^/]+)$/);
+    if (agent && method === 'GET') return json(agentRow(state.knights.find((k) => k.id === agent[1])!));
+    if (agent && method === 'PUT') return json(agentRow(state.knights.find((k) => k.id === agent[1])!));
+    if (/^\/api\/agents\/[^/]+\/(promote|demote)$/.test(path)) return json(agentRow(CHRONOS));
+    if (/^\/api\/agents\/[^/]+\/triggers$/.test(path)) return json([]);
+    if (/^\/api\/agents\/[^/]+\/quests$/.test(path)) return json({ quest: quest('q-new', CHRONOS, body.input), run: null }, 201);
+    if (/^\/api\/quests\/[^/]+$/.test(path)) return json(quest(path.split('/')[3]!, BRANN, 'x'));
+    if (path === '/api/hermes/gateway/sessions/sess_v1/messages') {
+      return json({ object: 'list', data: [{ id: 1, role: 'user', content: 'Plan 3 days in Lisbon' }, { id: 2, role: 'assistant', content: 'Day 1: Alfama.' }] });
+    }
+    if (path === '/api/hermes/gateway/sessions/sess_v1/chat/stream') {
+      return sseResponse([
+        ['run.started', { run_id: 'run_chat' }],
+        ['assistant.delta', { delta: 'Hello ' }],
+        ['assistant.delta', { delta: 'from the gateway.' }],
+        ['assistant.completed', { content: 'Hello from the gateway.' }],
+        ['done', {}],
+      ]);
+    }
+    if (path === '/api/hermes/gateway/sessions/sess_v1/recruit') {
+      return body.mode === 'new_knight'
+        ? json({ draft: { name: 'Lisbon Guide', archetype: 'vanguard', gender: 'female', system_prompt: 'Plan trips.' } })
+        : json({ quest: quest('q-hand', BRANN, 'Continue the Lisbon session'), run: null }, 201);
+    }
+    if (path === '/api/hermes/gateway/sessions/sess_v1' && method === 'DELETE') return json(null, 204);
+    if (path === '/api/guild/council' && method === 'POST') {
+      return json({ id: 'c1', topic: body.topic, agent_ids: body.agent_ids, status: 'running', turns: [] }, 201);
+    }
+    if (path === '/api/guild/council/c1') return json({ id: 'c1', topic: 'Next quarter', agent_ids: ['k1', 'k3'], status: 'running', turns: councilTurns });
+    if (path === '/api/guild/council/c1/round') return json({ id: 'c1', topic: 'Next quarter', agent_ids: ['k1', 'k3'], status: 'running', turns: councilTurns });
+    if (path === '/api/guild/council/c1/conclude') {
+      return json({ deliverables: [{ agent_id: 'k3', title: 'Finish the Rust course', input: 'Finish the Rust course by March' }] });
+    }
+    if (path === '/api/guild/council/c1/approve') return json({ quests: [] });
+    if (path === '/api/gallery' && method === 'GET') return json(GALLERY_LOOKS);
+    if (path === '/api/gallery/credits') return json({ balance: 2, log: [] });
+    if (path === '/api/gallery/jobs' && method === 'POST') return json({ jobs: [{ id: 'jg1', status: 'queued', params: body }] }, 201);
+    if (/^\/api\/agents\/[^/]+\/look$/.test(path)) return json({ ok: true });
+    return json(method === 'GET' ? [] : {});
+  });
+  return {
+    calls,
+    setState: (next: GuildState) => {
+      state = next;
+    },
+    setCouncilTurns: (turns: unknown[]) => {
+      councilTurns = turns;
+    },
+    find: (method: string, path: string) => calls.filter((c) => c.method === method && c.url.split('?')[0] === path),
+  };
+}
+
+function renderPage() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <KnightsPage />
+      <PrivacyMaskProvider masked={false} storageKey="">
+        <KnightsPage />
+      </PrivacyMaskProvider>
     </QueryClientProvider>,
   );
 }
 
-describe('KnightsPage (/agents) — F26 Isometric Knight Arena & Knight Forge', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
+beforeEach(() => {
+  vi.restoreAllMocks();
+  MockEventSource.instances = [];
+  vi.stubGlobal('EventSource', MockEventSource);
+  // jsdom has no 2D canvas: the hall simply draws nothing.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function selectKnight(slug: string) {
+  fireEvent.click(await screen.findByTestId(`guild-card-${slug}`));
+  return screen.findByTestId('guild-knight-panel');
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe('Guild page (/agents)', () => {
+  it('shows a status card per knight with state, quest, approvals and budget / token bars; champions get the gold frame', async () => {
+    stubApi();
+    renderPage();
+    const card = await screen.findByTestId('guild-card-sir-chronos');
+    expect(card.className).toContain('guild-card--champion');
+    expect(card.getAttribute('data-archetype')).toBe('paladin');
+    expect(within(card).getByText('◆')).toBeTruthy();
+    expect(within(card).getByText('WORKING')).toBeTruthy();
+    expect(within(card).getByText('Morning pulse')).toBeTruthy();
+    expect(within(card).getByTestId('guild-card-elapsed-sir-chronos').textContent).toMatch(/^1:3\d$/);
+    expect(card.querySelector('[data-knight-part="budget-bar"] [role="meter"]')?.getAttribute('aria-valuenow')).toBe('72');
+    expect(card.querySelector('[data-knight-part="tokens-bar"] [role="meter"]')?.getAttribute('aria-valuenow')).toBe('64');
+    const lyra = screen.getByTestId('guild-card-lyra');
+    expect(lyra.className).not.toContain('guild-card--champion');
+    expect(within(lyra).getByTestId('guild-card-approvals-lyra').textContent).toContain('1');
+    // The hall's accessible roster places each knight in its area.
+    const roster = screen.getByTestId('guild-hall-roster');
+    expect(roster.querySelector('[data-knight-id="k1"]')?.getAttribute('data-zone')).toBe('war_table');
+    expect(roster.querySelector('[data-knight-id="k2"]')?.getAttribute('data-zone')).toBe('shrine');
+    expect(roster.querySelector('[data-knight-id="k3"]')?.getAttribute('data-zone')).toBe('barracks');
+    expect(roster.querySelector('[data-visitor-id="sess_v1"]')?.getAttribute('data-zone')).toBe('tavern');
+    // Click = select.
+    fireEvent.click(card);
+    expect(card.getAttribute('aria-pressed')).toBe('true');
+    expect(within(await screen.findByTestId('guild-knight-panel')).getByTestId('guild-panel-name').textContent).toContain('Sir Chronos');
   });
 
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-  });
-
-  function stubArenaApiMocks() {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      const method = (init?.method ?? 'GET').toUpperCase();
-
-      if (url.endsWith('/api/agents') && method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            items: [
-              {
-                ...FALLBACK_STARTER_KNIGHTS[0],
-                monthly_budget_cents: 500,
-                month_spent_cents: 160,
-                hp_remaining_cents: 340,
-                ep_Context_tokens_used: 14000,
-                ep_max_tokens: 128000,
-              },
-              ...FALLBACK_STARTER_KNIGHTS.slice(1),
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.endsWith('/api/agents/queue') && method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            items: [
-              {
-                agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-                name: 'Sir Chronos',
-                zone: 'cron_watchtower',
-                knight_archetype: 'paladin',
-                next_trigger: '0 8 * * *',
-                status: 'scheduled',
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.includes('/api/agent-runs') && method === 'GET') {
-        if (url.includes('/api/agent-runs/run-initial-1')) {
-          return new Response(
-            JSON.stringify({
-              id: 'run-initial-1',
-              agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-              trigger_type: 'cron',
-              status: 'completed',
-              is_dry_run: false,
-              summary: 'Completed morning watchtower sweep across Todos & Routines.',
-              hermes_session_key: 'knight-sir-chronos-01',
-              steps_trace: [
-                {
-                  step: 1,
-                  phase: 'soul_hydrated',
-                  status: 'ok',
-                  detail: 'Hydrated SOUL.md variables.',
-                },
-                {
-                  step: 2,
-                  tool: 'todos.list',
-                  status: 'ok',
-                  detail: 'Inspected 4 high-priority action items.',
-                },
-              ],
-              tokens_used: 920,
-              cost_cents: 2,
-              duration_ms: 215,
-              started_at: '2026-11-15T08:00:00Z',
-              finished_at: '2026-11-15T08:00:01Z',
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        return new Response(
-          JSON.stringify({
-            items: [
-              {
-                id: 'run-initial-1',
-                agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-                trigger_type: 'cron',
-                status: 'completed',
-                is_dry_run: false,
-                summary: 'Completed morning watchtower sweep across Todos & Routines.',
-                hermes_session_key: 'knight-sir-chronos-01',
-                steps_trace: [
-                  {
-                    step: 1,
-                    phase: 'soul_hydrated',
-                    status: 'ok',
-                    detail: 'Hydrated SOUL.md variables.',
-                  },
-                ],
-                tokens_used: 920,
-                cost_cents: 2,
-                duration_ms: 215,
-                started_at: '2026-11-15T08:00:00Z',
-                finished_at: '2026-11-15T08:00:01Z',
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.includes('/triggers') && method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            items: [
-              {
-                id: 'trig-1',
-                agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-                trigger_type: 'cron',
-                cron_expr: '0 8 * * *',
-                enabled: true,
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.includes('/triggers') && method === 'POST') {
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        return new Response(
-          JSON.stringify({
-            id: 'trig-created-1',
-            agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-            trigger_type: body.trigger_type ?? 'cron',
-            cron_expr: body.cron_expr ?? null,
-            event_type: body.event_type ?? null,
-            enabled: true,
-          }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.endsWith('/api/agents') && method === 'POST') {
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        return new Response(
-          JSON.stringify({
-            id: '01963000-0000-7000-8000-000000000099',
-            name: body.name,
-            slug: body.slug,
-            knight_archetype: body.knight_archetype,
-            crest_color: body.crest_color,
-            system_prompt: body.system_prompt,
-            model: body.model,
-            thinking_effort: body.thinking_effort,
-            tools_policy: body.tools_policy,
-            cron_schedule: body.cron_schedule ?? null,
-            event_triggers: body.event_triggers ?? [],
-            zone: body.zone,
-            grid_pos: body.grid_pos,
-            monthly_budget_cents: body.monthly_budget_cents ?? 500,
-            month_spent_cents: 0,
-            hp_remaining_cents: body.monthly_budget_cents ?? 500,
-            ep_Context_tokens_used: 0,
-            ep_max_tokens: body.ep_max_tokens ?? 128000,
-            enabled: body.enabled ?? true,
-            is_paused: body.is_paused ?? false,
-          }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (/\/api\/agents\/[^/]+$/.test(url) && method === 'PUT') {
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        const id = url.split('/').pop() ?? FALLBACK_STARTER_KNIGHTS[0].id;
-        const existing =
-          FALLBACK_STARTER_KNIGHTS.find((k) => k.id === id) ?? FALLBACK_STARTER_KNIGHTS[0];
-        return new Response(
-          JSON.stringify({
-            ...existing,
-            ...body,
-            id,
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.includes('/dispatch') && method === 'POST') {
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        const isDry = Boolean(body.dry_run);
-        return new Response(
-          JSON.stringify({
-            id: isDry ? 'run-dry-99' : 'run-live-99',
-            agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-            trigger_type: isDry ? 'dry_run' : 'manual',
-            status: isDry ? 'dry_run' : 'completed',
-            is_dry_run: isDry,
-            summary: isDry
-              ? 'Simulated Dry-Run Sandbox execution: write tools intercepted.'
-              : `Executed live run for task: ${body.task}`,
-            hermes_session_key: 'knight-sir-chronos-99',
-            steps_trace: [
-              {
-                step: 1,
-                phase: 'soul_hydrated',
-                status: 'ok',
-                detail: 'Hydrated SOUL.md template variables.',
-              },
-              {
-                step: 2,
-                tool: 'todos.create',
-                status: isDry ? 'simulated_dry_run' : 'ok',
-                detail: isDry
-                  ? 'Intercepted todos.create in Dry-Run Sandbox ($0.00 cost).'
-                  : 'Created high-priority action item.',
-              },
-            ],
-            tokens_used: 710,
-            cost_cents: isDry ? 0 : 3,
-            duration_ms: 185,
-            started_at: '2026-11-15T08:30:00Z',
-            finished_at: '2026-11-15T08:30:01Z',
-          }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  it('steers, queues, stops and pauses through the right endpoints, and streams the run transcript', async () => {
+    const api = stubApi();
+    renderPage();
+    const panel = await selectKnight('sir-chronos');
+    await waitFor(() => expect(MockEventSource.instances.some((s) => s.url === '/api/agent-runs/r1/stream')).toBe(true));
+    const stream = MockEventSource.instances.find((s) => s.url === '/api/agent-runs/r1/stream')!;
+    act(() => {
+      stream.emit({ event: 'message.delta', delta: 'Checking ', seq: 1 });
+      stream.emit({ event: 'message.delta', delta: 'your todos.', seq: 2 });
+      stream.emit({ event: 'tool.started', tool: 'mcp__plm__todos_list_tasks', preview: 'listing', tool_call_id: 'c1', seq: 3 });
     });
+    const transcript = within(panel).getByTestId('guild-transcript');
+    expect(transcript.textContent).toContain('Checking your todos.');
+    expect(transcript.textContent).toContain('todos_list_tasks');
+    expect(within(panel).getByTestId('guild-open-hermes').getAttribute('href')).toBe('/hermes?session=sess_k1');
 
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-  }
+    const input = within(panel).getByTestId('guild-message-input');
+    fireEvent.change(input, { target: { value: 'Overdue first' } });
+    fireEvent.click(within(panel).getByTestId('guild-steer-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agent-runs/r1/steer')[0]?.body).toEqual({ message: 'Overdue first' }));
 
-  it('renders the 4 Isometric Arena zones, Turn-Order Queue, Starter Knights, pixelated sprites, and HP/EP telemetry', async () => {
-    stubArenaApiMocks();
-    renderKnightsPage();
+    fireEvent.change(input, { target: { value: 'Draft the weekly review' } });
+    fireEvent.click(within(panel).getByTestId('guild-queue-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agents/k1/quests')[0]?.body).toEqual({ input: 'Draft the weekly review' }));
 
-    expect(screen.getByTestId('knights-page')).toBeTruthy();
-    expect(screen.getByTestId('knights-arena')).toBeTruthy();
-    expect(screen.getByTestId('knights-turn-order')).toBeTruthy();
+    fireEvent.click(within(panel).getByTestId('guild-stop-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agent-runs/r1/stop')).toHaveLength(1));
 
-    // All 4 arena zones exist with exact wire data-zone attributes
-    expect(screen.getByTestId('arena-zone-cron_watchtower').getAttribute('data-zone')).toBe(
-      'cron_watchtower',
-    );
-    expect(screen.getByTestId('arena-zone-event_ambush').getAttribute('data-zone')).toBe(
-      'event_ambush',
-    );
-    expect(screen.getByTestId('arena-zone-mastermind_council').getAttribute('data-zone')).toBe(
-      'mastermind_council',
-    );
-    expect(screen.getByTestId('arena-zone-standby_barracks').getAttribute('data-zone')).toBe(
-      'standby_barracks',
+    fireEvent.click(within(panel).getByTestId('toggle-pause-knight-btn'));
+    await waitFor(() => expect(api.find('PUT', '/api/agents/k1')[0]?.body).toEqual({ enabled: false }));
+  });
+
+  it('answers the shrine: gateway approvals, clarify questions and app MCP approvals', async () => {
+    const api = stubApi();
+    renderPage();
+    const lyra = await selectKnight('lyra');
+    expect(within(lyra).getByTestId('guild-shrine-approval').textContent).toContain('rm -rf build');
+    fireEvent.click(within(lyra).getByTestId('guild-approval-session'));
+    await waitFor(() => expect(api.find('POST', '/api/agent-runs/r2/approval')[0]?.body).toEqual({ choice: 'session' }));
+
+    const mira = await selectKnight('mira');
+    expect(within(mira).getByTestId('guild-shrine-clarify').textContent).toContain('Which week?');
+    fireEvent.change(within(mira).getByTestId('guild-clarify-input'), { target: { value: 'Next week' } });
+    fireEvent.click(within(mira).getByTestId('guild-clarify-send'));
+    await waitFor(() => expect(api.find('POST', '/api/agent-runs/r4/clarify')[0]?.body).toEqual({ answer: 'Next week' }));
+
+    // Back to the ledger: the shrine lists the app MCP approval too.
+    fireEvent.click(within(screen.getByTestId('guild-knight-panel')).getByTestId('guild-panel-close'));
+    const overview = await screen.findByTestId('guild-overview-panel');
+    fireEvent.click(await within(overview).findByTestId('guild-mcp-approve-a1'));
+    await waitFor(() => expect(api.find('POST', '/api/mcp/approvals/a1/approve')).toHaveLength(1));
+  });
+
+  it('reorders the quest board (buttons and drag) and cancels quests', async () => {
+    const api = stubApi();
+    renderPage();
+    const board = await screen.findByTestId('guild-quest-board');
+    fireEvent.click(within(board).getByTestId('guild-quest-down-q1'));
+    await waitFor(() => expect(api.find('PATCH', '/api/quests/q1')[0]?.body).toEqual({ before_quest_id: 'q3' }));
+
+    const items = () => within(screen.getByTestId('guild-quest-board')).getAllByRole('listitem');
+    // Drag "Prune notes" (q3) onto the first row.
+    fireEvent.dragStart(screen.getByTestId('guild-quest-q3'));
+    fireEvent.dragOver(items()[0]!);
+    fireEvent.drop(items()[0]!);
+    await waitFor(() => expect(api.find('PATCH', '/api/quests/q3')[0]?.body).toEqual({ before_quest_id: 'q2' }));
+    expect(items()[0]!.textContent).toContain('Prune notes');
+
+    fireEvent.click(screen.getByTestId('guild-quest-cancel-q2'));
+    await waitFor(() => expect(api.find('PATCH', '/api/quests/q2')[0]?.body).toEqual({ status: 'cancelled' }));
+  });
+
+  it('chats with a visitor, ends the session, recruits it as a new knight or hands it to one', async () => {
+    const api = stubApi();
+    renderPage();
+    fireEvent.click(await screen.findByTestId('guild-visitor-sess_v1'));
+    const panel = await screen.findByTestId('guild-visitor-panel');
+    expect(within(panel).getByTestId('guild-visitor-title').textContent).toBe('Trip to Lisbon');
+    await waitFor(() => expect(within(panel).getByTestId('guild-visitor-transcript').textContent).toContain('Day 1: Alfama.'));
+
+    fireEvent.change(within(panel).getByTestId('guild-visitor-input'), { target: { value: 'And day 4?' } });
+    fireEvent.click(within(panel).getByTestId('guild-visitor-send'));
+    await waitFor(() => expect(within(panel).getByTestId('guild-visitor-transcript').textContent).toContain('Hello from the gateway.'));
+    expect(api.find('POST', '/api/hermes/gateway/sessions/sess_v1/chat/stream')[0]?.body).toEqual({ message: 'And day 4?' });
+
+    fireEvent.change(within(panel).getByTestId('guild-hand-to-select'), { target: { value: 'k3' } });
+    fireEvent.click(within(panel).getByTestId('guild-hand-to-btn'));
+    await waitFor(() =>
+      expect(api.find('POST', '/api/hermes/gateway/sessions/sess_v1/recruit')[0]?.body).toEqual({ mode: 'hand_to', agent_id: 'k3' }),
     );
 
-    // Wait for Sir Chronos HP ($3.40 / $5.00) and EP (14k / 128k ctx) to render
-    await waitFor(() => {
-      expect(screen.getByTestId('selected-knight-hp-label').textContent).toBe('$3.40 / $5.00');
-      expect(screen.getByTestId('selected-knight-ep-label').textContent).toBe('14k / 128k ctx');
-    });
+    fireEvent.click(within(panel).getByTestId('guild-recruit-new'));
+    const forge = await screen.findByTestId('knight-forge-modal');
+    expect(api.find('POST', '/api/hermes/gateway/sessions/sess_v1/recruit')[1]?.body).toEqual({ mode: 'new_knight' });
+    expect((within(forge).getByTestId('forge-name-input') as HTMLInputElement).value).toBe('Lisbon Guide');
+    expect((within(forge).getByTestId('forge-archetype-select') as HTMLSelectElement).value).toBe('vanguard');
+    expect(within(forge).getByTestId('forge-gender-female').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(forge).getByTestId('forge-cancel-btn'));
 
-    // Verify all 4 starter knights render on the board with pixelated canvas sprites
-    expect(screen.getAllByText(/Sir Chronos/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Vanguard Aurum/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Lore-Warden Lyra/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Inquisitor Vex/i).length).toBeGreaterThan(0);
-
-    const canvases = document.querySelectorAll('[data-fui="isometric-knight-sprite"] canvas');
-    expect(canvases.length).toBeGreaterThanOrEqual(4);
-    for (const c of Array.from(canvases)) {
-      expect((c as HTMLCanvasElement).style.imageRendering).toBe('pixelated');
-    }
+    fireEvent.click(within(panel).getByTestId('guild-end-btn'));
+    fireEvent.click(within(panel).getByTestId('guild-end-confirm-btn'));
+    await waitFor(() => expect(api.find('DELETE', '/api/hermes/gateway/sessions/sess_v1')).toHaveLength(1));
   });
 
-  it('redeploys a Knight across zones (including Standby Barracks) via PUT /api/agents/{id} with top-level zone and grid_pos', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('selected-knight-name').textContent).toBe('Sir Chronos');
-    });
-
-    const deployBarracksBtn = screen.getByTestId('deploy-to-standby_barracks');
-    fireEvent.click(deployBarracksBtn);
-
-    await waitFor(() => {
-      const putCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes(`/api/agents/${FALLBACK_STARTER_KNIGHTS[0].id}`) &&
-          (init?.method ?? '').toUpperCase() === 'PUT',
-      );
-      expect(putCall).toBeDefined();
-      const body = JSON.parse(String(putCall?.[1]?.body));
-      expect(body.zone).toBe('standby_barracks');
-      expect(body.grid_pos).toEqual({ x: 2, y: 2, zone: 'standby_barracks' });
-      expect(body.is_paused).toBe(true);
-      expect(body.enabled).toBe(false);
-    });
-
-    // Standby Barracks Knight is excluded from Turn-Order Queue upcoming nodes
-    const upcomingQueue = screen.getByTestId('turn-order-upcoming-queue');
-    expect(within(upcomingQueue).queryByText(/Sir Chronos/i)).toBeNull();
-  });
-
-  it('toggles a Skill-Slot HUD autonomy gate (READ / APPROVE / AUTO) and persists tools_policy via PUT /api/agents/{id}', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('skill-slot-portfolio')).toBeTruthy();
-    });
-
-    const approveBtn = screen.getByTestId('skill-policy-portfolio-approve');
-    fireEvent.click(approveBtn);
-
-    await waitFor(() => {
-      const putCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes(`/api/agents/${FALLBACK_STARTER_KNIGHTS[0].id}`) &&
-          (init?.method ?? '').toUpperCase() === 'PUT',
-      );
-      expect(putCall).toBeDefined();
-      const body = JSON.parse(String(putCall?.[1]?.body));
-      expect(body.zone).toBe('cron_watchtower');
-      expect(body.grid_pos.zone).toBe('cron_watchtower');
-      expect(body.tools_policy['portfolio.*']).toBe('APPROVE');
-    });
-  });
-
-  it('forges a new Knight via Knight Forge modal with SOUL.md template variables and lowercase knight_archetype', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    fireEvent.click(screen.getByTestId('forge-knight-btn'));
-
-    const modal = await screen.findByTestId('knight-forge-modal');
-    expect(modal).toBeTruthy();
-
-    fireEvent.change(screen.getByTestId('forge-name-input'), {
-      target: { value: 'Artificer Talos' },
-    });
-    fireEvent.change(screen.getByTestId('forge-archetype-select'), {
-      target: { value: 'artificer' },
-    });
-    fireEvent.change(screen.getByTestId('forge-soul-textarea'), {
-      target: { value: 'Audit build pipelines.' },
-    });
-
-    // Click 1-click template variable buttons
-    fireEvent.click(screen.getByTestId('soul-var-today'));
-    fireEvent.click(screen.getByTestId('soul-var-active_goals'));
-    fireEvent.click(screen.getByTestId('soul-var-portfolio_summary'));
-
-    const soulValue = (screen.getByTestId('forge-soul-textarea') as HTMLTextAreaElement).value;
-    expect(soulValue).toContain('{{today}}');
-    expect(soulValue).toContain('{{active_goals}}');
-    expect(soulValue).toContain('{{portfolio_summary}}');
-
-    fireEvent.click(screen.getByTestId('forge-submit-btn'));
-
-    await waitFor(() => {
-      const postCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).endsWith('/api/agents') && (init?.method ?? '').toUpperCase() === 'POST',
-      );
-      expect(postCall).toBeDefined();
-      const body = JSON.parse(String(postCall?.[1]?.body));
-      expect(body.name).toBe('Artificer Talos');
-      expect(body.knight_archetype).toBe('artificer');
-      expect(body.zone).toBe('cron_watchtower');
-      expect(body.grid_pos.zone).toBe('cron_watchtower');
-      expect(body.system_prompt).toContain('{{today}}');
-    });
-
-    await waitFor(() => {
-      expect(screen.getAllByText(/Artificer Talos/i).length).toBeGreaterThan(0);
-    });
-  });
-
-  it('dispatches Dry-Run Sandbox and live runs via POST /api/agents/{id}/dispatch and displays step traces in Battle Logs', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('dry-run-knight-btn')).toBeTruthy();
-    });
-
-    fireEvent.click(screen.getByTestId('dry-run-knight-btn'));
-
-    await waitFor(() => {
-      const dispatchCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes('/dispatch') && (init?.method ?? '').toUpperCase() === 'POST',
-      );
-      expect(dispatchCall).toBeDefined();
-      const body = JSON.parse(String(dispatchCall?.[1]?.body));
-      expect(body.dry_run).toBe(true);
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('battle-log-dry-run-badge')).toBeTruthy();
-      expect(screen.getByTestId('battle-log-cost').textContent).toBe('$0.00');
-      expect(screen.getByTestId('battle-log-session-link').getAttribute('href')).toContain(
-        '/hermes?session=',
-      );
-    });
-  });
-
-  it('gracefully renders fallback Starter Order of Knights when backend fetch rejects offline', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new Error('Network offline');
-      }),
-    );
-
-    renderKnightsPage();
-
-    await waitFor(() => {
-      expect(screen.getAllByText(/Sir Chronos/i).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/Vanguard Aurum/i).length).toBeGreaterThan(0);
-    });
-  });
-
-  it('supports HTML5 drag-and-drop redeployment onto an Isometric Arena zone tile', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    const unitCard = await screen.findByTestId('knight-unit-sir-chronos');
-    const ambushZone = screen.getByTestId('arena-zone-event_ambush');
-
-    fireEvent.dragStart(unitCard);
-    fireEvent.dragOver(ambushZone);
-    fireEvent.drop(ambushZone);
-
-    await waitFor(() => {
-      const putCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes(`/api/agents/${FALLBACK_STARTER_KNIGHTS[0].id}`) &&
-          (init?.method ?? '').toUpperCase() === 'PUT',
-      );
-      expect(putCall).toBeDefined();
-      const body = JSON.parse(String(putCall?.[1]?.body));
-      expect(body.zone).toBe('event_ambush');
-      expect(body.grid_pos).toEqual({ x: 2, y: 0, zone: 'event_ambush' });
-      expect(body.is_paused).toBe(false);
-    });
-  });
-
-  it('trips the HP $0.00 circuit breaker when monthly budget is exhausted, locking live dispatch while keeping Dry-Run Sandbox active', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    await screen.findByTestId('edit-knight-btn');
-    fireEvent.click(screen.getByTestId('edit-knight-btn'));
-
-    const budgetInput = await screen.findByTestId('forge-budget-input');
-    fireEvent.change(budgetInput, { target: { value: '0' } });
-    fireEvent.click(screen.getByTestId('forge-submit-btn'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('selected-knight-hp-label').textContent).toBe('$0.00 / $0.00');
-      expect(screen.getByTestId('selected-knight-circuit-breaker')).toBeTruthy();
-      expect(
-        (screen.getByTestId('dispatch-knight-btn') as HTMLButtonElement).disabled,
-      ).toBe(true);
-      expect(
-        (screen.getByTestId('dry-run-knight-btn') as HTMLButtonElement).disabled,
-      ).toBe(false);
-    });
-    expect(fetchMock).toHaveBeenCalled();
-  });
-
-  it('attaches a trigger and dismisses a Knight unit in Knight Forge edit mode', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    await screen.findByTestId('edit-knight-btn');
-    fireEvent.click(screen.getByTestId('edit-knight-btn'));
-
-    const addTrigBtn = await screen.findByTestId('forge-add-trigger-btn');
-    fireEvent.click(addTrigBtn);
-
-    await waitFor(() => {
-      const trigCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes('/triggers') && (init?.method ?? '').toUpperCase() === 'POST',
-      );
-      expect(trigCall).toBeDefined();
-    });
-
-    const deleteBtn = screen.getByTestId('forge-delete-btn');
-    fireEvent.click(deleteBtn);
-
-    await waitFor(() => {
-      const delCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).includes(`/api/agents/${FALLBACK_STARTER_KNIGHTS[0].id}`) &&
-          (init?.method ?? '').toUpperCase() === 'DELETE',
-      );
-      expect(delCall).toBeDefined();
-    });
-  });
-
-  it('adv_03: rejects blank name and invalid crest hex in KnightForgeModal with forge-validation-error without calling POST /api/agents', async () => {
-    const fetchMock = stubArenaApiMocks();
-    renderKnightsPage();
-
-    fireEvent.click(screen.getByTestId('forge-knight-btn'));
-    await screen.findByTestId('knight-forge-modal');
-
-    // Submit with whitespace-only name
-    fireEvent.change(screen.getByTestId('forge-name-input'), {
-      target: { value: '   ' },
-    });
-    fireEvent.click(screen.getByTestId('forge-submit-btn'));
-
-    expect(screen.queryByTestId('forge-validation-error')).not.toBeNull();
-    expect(screen.getByTestId('forge-validation-error').textContent).toMatch(/name is required/i);
-
-    // Fix name, enter invalid hex color
-    fireEvent.change(screen.getByTestId('forge-name-input'), {
-      target: { value: 'Valid Sentinel' },
-    });
-    fireEvent.change(screen.getByTestId('forge-crest-input'), {
-      target: { value: 'not-a-hex' },
-    });
-    fireEvent.click(screen.getByTestId('forge-submit-btn'));
-
-    expect(screen.queryByTestId('forge-validation-error')).not.toBeNull();
-    expect(screen.getByTestId('forge-validation-error').textContent).toMatch(/hex/i);
-
-    const postAgentCalls = fetchMock.mock.calls.filter(
-      ([url, init]) =>
-        String(url).endsWith('/api/agents') && (init?.method ?? '').toUpperCase() === 'POST',
-    );
-    expect(postAgentCalls.length).toBe(0);
-
-    // Fix crest color, select event_ambush with multiple eventTriggers, and verify ep_daily_tokens + multiple trigger POSTs
-    fireEvent.change(screen.getByTestId('forge-crest-input'), {
-      target: { value: '#2CE5F2' },
-    });
-    fireEvent.change(screen.getByTestId('forge-zone-select'), {
-      target: { value: 'event_ambush' },
-    });
-    fireEvent.click(screen.getByTestId('forge-event-toggle-YoutubeCrawlerSynced'));
-    fireEvent.click(screen.getByTestId('forge-submit-btn'));
-
-    await waitFor(() => {
-      const postCall = fetchMock.mock.calls.find(
-        ([url, init]) =>
-          String(url).endsWith('/api/agents') && (init?.method ?? '').toUpperCase() === 'POST',
-      );
-      expect(postCall).toBeDefined();
-      const body = JSON.parse(String(postCall?.[1]?.body));
-      expect(body.model_config.ep_daily_tokens).toBe(128000);
-      expect(body.model_config.max_context_tokens).toBe(128000);
-    });
-
-    await waitFor(() => {
-      const triggerCalls = fetchMock.mock.calls.filter(
-        ([url, init]) =>
-          String(url).includes('/triggers') && (init?.method ?? '').toUpperCase() === 'POST',
-      );
-      expect(triggerCalls.length).toBe(2);
-    });
-  });
-
-  it('adv_04: knight_run_updated SSE event from useEventStream triggers live cast animation on KnightsPage', async () => {
-    stubArenaApiMocks();
-
-    const listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-    class MockEventSource {
-      url: string;
-      constructor(url: string) {
-        this.url = url;
-      }
-      addEventListener(type: string, fn: (e: MessageEvent) => void) {
-        if (!listeners[type]) listeners[type] = [];
-        listeners[type].push(fn);
-      }
-      removeEventListener() {}
-      close() {}
-    }
-    vi.stubGlobal('EventSource', MockEventSource);
-
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+  it('masks visitor titles and transcripts under the privacy mask', async () => {
+    stubApi();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
-        <EventStreamHarness />
+        <PrivacyMaskProvider masked storageKey="">
+          <KnightsPage />
+        </PrivacyMaskProvider>
       </QueryClientProvider>,
     );
-
-    const unitCard = await screen.findByTestId('knight-unit-sir-chronos');
-    expect(unitCard.getAttribute('data-anim-state')).toBe('idle');
-
-    act(() => {
-      const ssePayload = JSON.stringify({
-        type: 'knight_run_updated',
-        run_id: 'run-sse-1',
-        agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-        agent_slug: 'sir-chronos',
-        status: 'running',
-      });
-      for (const fn of listeners['knight_run_updated'] ?? []) {
-        fn(new MessageEvent('knight_run_updated', { data: ssePayload }));
-      }
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('knight-unit-sir-chronos').getAttribute('data-anim-state')).toBe(
-        'casting',
-      );
-      expect(screen.getByTestId('turn-order-active-knight').textContent).toContain('CASTING_SSE');
-    });
+    const item = await screen.findByTestId('guild-visitor-sess_v1');
+    expect(item.textContent).not.toContain('Lisbon');
+    fireEvent.click(item);
+    const panel = await screen.findByTestId('guild-visitor-panel');
+    expect(within(panel).getByTestId('guild-visitor-title').textContent).not.toContain('Lisbon');
+    await waitFor(() => expect(within(panel).getByTestId('guild-visitor-transcript').textContent).toContain('privacy mask'));
+    expect(within(panel).getByTestId('guild-visitor-transcript').textContent).not.toContain('Alfama');
   });
 
-  it('adv_05: BattleLogsPanel renders real Rust backend steps_trace (kind, tool_name, rendered_prompt, summary, output, error) and estimated_cost_usd', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      const method = (init?.method ?? 'GET').toUpperCase();
+  it('runs a council: convene, turns as they arrive, another round, conclude, edit and approve the deliverables', async () => {
+    const api = stubApi();
+    renderPage();
+    fireEvent.click(await screen.findByTestId('guild-council-btn'));
+    const modal = await screen.findByTestId('guild-council-modal');
+    const convene = within(modal).getByTestId('guild-council-convene') as HTMLButtonElement;
+    fireEvent.click(within(modal).getByTestId('guild-council-pick-sir-chronos'));
+    fireEvent.change(within(modal).getByTestId('guild-council-topic'), { target: { value: 'Next quarter' } });
+    expect(convene.disabled).toBe(true); // needs two knights
+    fireEvent.click(within(modal).getByTestId('guild-council-pick-brann'));
+    expect(convene.disabled).toBe(false);
+    api.setCouncilTurns([{ agent_id: 'k1', agent_name: 'Sir Chronos', round: 1, content: 'Finish the Rust course first.' }]);
+    fireEvent.click(convene);
+    await waitFor(() => expect(api.find('POST', '/api/guild/council')[0]?.body).toEqual({ agent_ids: ['k1', 'k3'], topic: 'Next quarter', rounds: 2 }));
+    await waitFor(() => expect(within(modal).getByTestId('guild-council-turns').textContent).toContain('Finish the Rust course first.'));
+    // Members gather at the council table (unless waiting at the shrine).
+    expect(screen.getByTestId('guild-hall-roster').querySelector('[data-knight-id="k3"]')?.getAttribute('data-zone')).toBe('council');
 
-      if (url.endsWith('/api/agents') && method === 'GET') {
-        return new Response(JSON.stringify({ items: FALLBACK_STARTER_KNIGHTS }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
+    api.setCouncilTurns([
+      { agent_id: 'k1', agent_name: 'Sir Chronos', round: 1, content: 'Finish the Rust course first.' },
+      { agent_id: 'k3', agent_name: 'Brann', round: 2, content: 'Agreed, then the vault.' },
+    ]);
+    fireEvent.click(within(modal).getByTestId('guild-council-round'));
+    await waitFor(() => expect(api.find('POST', '/api/guild/council/c1/round')).toHaveLength(1));
+    await waitFor(() => expect(within(modal).getByTestId('guild-council-turns').textContent).toContain('Agreed, then the vault.'));
 
-      if (url.includes('/dispatch') && method === 'POST') {
-        return new Response(
-          JSON.stringify({
-            id: 'run-real-rust-01',
-            agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-            status: undefined,
-            is_dry_run: false,
-            summary: 'Completed Morning Chief of Staff sweep.',
-            hermes_session_key: 'knight-sir-chronos-rust',
-            input_tokens: 800,
-            output_tokens: 350,
-            estimated_cost_usd: '0.050000',
-            steps_trace: [
-              {
-                step: 1,
-                kind: 'soul_interpolation',
-                rendered_prompt: 'Date: 2026-11-15 — Synthesize Morning Pulse.',
-              },
-              {
-                step: 2,
-                kind: 'mcp_tool_executed',
-                tool_name: 'todos_create_task',
-                output: 'Created priority task: Review Q4 OKR metrics',
-              },
-              {
-                step: 3,
-                kind: 'mcp_tool_denied_or_failed',
-                tool_name: 'finance_rebalance',
-                error: 'Policy denied write execution without approval',
-              },
-            ],
-            started_at: '2026-11-15T07:00:00Z',
-            finished_at: '2026-11-15T07:00:01Z',
-          }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      return new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    renderKnightsPage();
-
-    const dispatchBtn = await screen.findByTestId('dispatch-knight-btn');
-    fireEvent.click(dispatchBtn);
-
-    await waitFor(() => {
-      const traceContainer = screen.getByTestId('battle-log-steps-trace');
-      const text = traceContainer.textContent ?? '';
-      expect(text).toContain('soul_interpolation');
-      expect(text).toContain('Date: 2026-11-15 — Synthesize Morning Pulse.');
-      expect(text).toContain('mcp_tool_executed');
-      expect(text).toContain('todos_create_task');
-      expect(text).toContain('Created priority task: Review Q4 OKR metrics');
-      expect(text).toContain('mcp_tool_denied_or_failed');
-      expect(text).toContain('finance_rebalance');
-      expect(text).toContain('Policy denied write execution without approval');
-      expect(text).toContain('[FAILED]');
-      expect(screen.getByTestId('battle-log-cost').textContent).toBe('$0.05');
-    });
+    fireEvent.click(within(modal).getByTestId('guild-council-conclude'));
+    const titleInput = (await within(modal).findByTestId('guild-deliverable-title-0')) as HTMLInputElement;
+    expect(titleInput.value).toBe('Finish the Rust course');
+    fireEvent.change(titleInput, { target: { value: 'Finish Rust by March' } });
+    fireEvent.click(within(modal).getByTestId('guild-council-approve'));
+    await waitFor(() =>
+      expect(api.find('POST', '/api/guild/council/c1/approve')[0]?.body).toEqual({
+        deliverables: [{ agent_id: 'k3', title: 'Finish Rust by March', input: 'Finish the Rust course by March' }],
+      }),
+    );
+    await waitFor(() => expect(screen.queryByTestId('guild-council-modal')).toBeNull());
   });
 
-  it('adv_07 & adv_07b: syncs refetched server telemetry after a prior skill-slot edit and empties trigger list when deleting the last trigger', async () => {
-    let serverSpentCents = 160;
-    let serverTriggers = [...(FALLBACK_STARTER_KNIGHTS[0].triggers ?? [])];
+  it('forges a champion: briefing and tools policy appear with the toggle, then create + promote', async () => {
+    const api = stubApi();
+    renderPage();
+    fireEvent.click(await screen.findByTestId('forge-knight-btn'));
+    const forge = await screen.findByTestId('knight-forge-modal');
+    expect(within(forge).getByTestId('forge-policy-guild-note').textContent).toContain('guild policy');
+    expect(within(forge).queryByTestId('forge-briefing-textarea')).toBeNull();
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      const method = (init?.method ?? 'GET').toUpperCase();
+    fireEvent.change(within(forge).getByTestId('forge-name-input'), { target: { value: 'Ser Quill' } });
+    expect((within(forge).getByTestId('forge-slug-input') as HTMLInputElement).value).toBe('ser-quill');
+    fireEvent.click(within(forge).getByTestId('forge-gender-female'));
+    fireEvent.click(within(forge).getByTestId('forge-champion-toggle'));
+    fireEvent.change(within(forge).getByTestId('forge-briefing-textarea'), { target: { value: 'Own the finance reviews.' } });
+    fireEvent.click(within(forge).getByTestId('forge-policy-finance-approve'));
+    fireEvent.click(within(forge).getByTestId('forge-submit-btn'));
 
-      if (url.endsWith('/api/agents') && method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            items: [
-              {
-                ...FALLBACK_STARTER_KNIGHTS[0],
-                monthly_budget_cents: 500,
-                spent_month_cents: serverSpentCents,
-                hp_remaining_cents: Math.max(0, 500 - serverSpentCents),
-                triggers: serverTriggers,
-              },
-              ...FALLBACK_STARTER_KNIGHTS.slice(1),
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (/\/api\/agents\/[^/]+$/.test(url) && method === 'PUT') {
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        return new Response(
-          JSON.stringify({
-            ...FALLBACK_STARTER_KNIGHTS[0],
-            ...body,
-            spent_month_cents: serverSpentCents,
-            hp_remaining_cents: Math.max(0, 500 - serverSpentCents),
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.includes('/dispatch') && method === 'POST') {
-        serverSpentCents = 500;
-        return new Response(
-          JSON.stringify({
-            id: 'run-exhaust-budget',
-            agent_id: FALLBACK_STARTER_KNIGHTS[0].id,
-            status: 'succeeded',
-            is_dry_run: false,
-            estimated_cost_usd: '3.400000',
-            steps_trace: [],
-          }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-
-      if (url.includes('/triggers') && method === 'GET') {
-        return new Response(JSON.stringify({ items: serverTriggers }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
-      if (url.includes('/triggers/') && method === 'DELETE') {
-        serverTriggers = [];
-        return new Response(JSON.stringify({ id: 'deleted', deleted: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
-      return new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    await waitFor(() => expect(api.find('POST', '/api/agents/k-new/promote')).toHaveLength(1));
+    const created = api.find('POST', '/api/agents')[0]!.body;
+    expect(created).toMatchObject({
+      name: 'Ser Quill',
+      slug: 'ser-quill',
+      gender: 'female',
+      knight_archetype: 'paladin',
+      briefing: 'Own the finance reviews.',
     });
+    expect(created.tools_policy['finance.*']).toBe('APPROVE');
+    await waitFor(() => expect(screen.queryByTestId('knight-forge-modal')).toBeNull());
+  });
 
-    vi.stubGlobal('fetch', fetchMock);
-    renderKnightsPage();
+  it('promotes and demotes from the forge only after confirming', async () => {
+    const api = stubApi();
+    renderPage();
+    const brann = await selectKnight('brann');
+    fireEvent.click(within(brann).getByTestId('edit-knight-btn'));
+    let forge = await screen.findByTestId('knight-forge-modal');
+    expect((within(forge).getByTestId('forge-slug-input') as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(within(forge).getByTestId('forge-promote-btn'));
+    expect(api.find('POST', '/api/agents/k3/promote')).toHaveLength(0);
+    expect(within(forge).getByTestId('forge-promote-confirm').textContent).toContain('knight-brann');
+    fireEvent.click(within(forge).getByTestId('forge-promote-confirm-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agents/k3/promote')).toHaveLength(1));
+    fireEvent.click(within(forge).getByTestId('forge-cancel-btn'));
 
-    await waitFor(() => {
-      expect(screen.getByTestId('selected-knight-hp-label').textContent).toBe('$3.40 / $5.00');
-    });
+    const chronos = await selectKnight('sir-chronos');
+    fireEvent.click(within(chronos).getByTestId('edit-knight-btn'));
+    forge = await screen.findByTestId('knight-forge-modal');
+    await waitFor(() => expect(within(forge).getByTestId('forge-name-input')).toHaveProperty('value', 'Sir Chronos'));
+    // Champions edit their briefing and per-domain policy.
+    expect((within(forge).getByTestId('forge-briefing-textarea') as HTMLTextAreaElement).value).toBe('Own the pulse.');
+    expect(within(forge).getByTestId('forge-policy-todos-auto').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(forge).getByTestId('forge-demote-btn'));
+    fireEvent.click(within(forge).getByTestId('forge-demote-confirm-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agents/k1/demote')).toHaveLength(1));
+  });
+  it('forge LOOK: picks an approved look for the archetype + gender, warns when shared, applies it on save', async () => {
+    const api = stubApi();
+    renderPage();
+    const brann = await selectKnight('brann');
+    fireEvent.click(within(brann).getByTestId('edit-knight-btn'));
+    const forge = await screen.findByTestId('knight-forge-modal');
+    const picker = await within(forge).findByTestId('forge-look-picker');
+    // Brann is a male vanguard: only the approved male vanguard looks are offered.
+    await waitFor(() =>
+      expect(within(picker).getAllByRole('button').map((b) => b.dataset.testid)).toEqual([
+        'forge-look-option-placeholder',
+        'forge-look-option-look-v1',
+        'forge-look-option-look-v2',
+      ]),
+    );
+    expect(within(picker).getByTestId('forge-look-option-placeholder').getAttribute('aria-pressed')).toBe('true');
+    expect(within(forge).getByTestId('forge-look-preview').getAttribute('data-look-asset')).toBe('placeholder');
 
-    // 1. Mutate a skill slot first (adds Knight to local patch state)
-    fireEvent.click(screen.getByTestId('skill-policy-portfolio-approve'));
+    fireEvent.click(within(picker).getByTestId('forge-look-option-look-v1'));
+    expect(within(forge).getByTestId('forge-look-shared-warning').textContent).toContain('Sir Chronos');
+    fireEvent.click(within(picker).getByTestId('forge-look-option-look-v2'));
+    expect(within(forge).queryByTestId('forge-look-shared-warning')).toBeNull();
+    const preview = within(forge).getByTestId('forge-look-preview');
+    expect(preview.getAttribute('data-look-asset')).toBe('look-v2');
+    expect(preview.querySelector('[data-fui="pixel-sprite"]')?.getAttribute('data-sheet-url')).toBe('/api/game/assets/look-v2/sheet.png');
 
-    // 2. Dispatch Knight, which exhausts server budget (spent_month_cents: 500) and refetches GET /api/agents
-    fireEvent.click(screen.getByTestId('dispatch-knight-btn'));
+    // Switching gender re-filters the picker.
+    fireEvent.click(within(forge).getByTestId('forge-gender-female'));
+    await waitFor(() => expect(within(picker).getAllByRole('button').map((b) => b.dataset.testid)).toEqual(['forge-look-option-placeholder', 'forge-look-option-look-vf']));
+    expect(within(forge).getByTestId('forge-look-mismatch')).toBeTruthy();
+    fireEvent.click(within(forge).getByTestId('forge-gender-male'));
 
-    await waitFor(() => {
-      expect(screen.getByTestId('selected-knight-hp-label').textContent).toBe('$0.00 / $5.00');
-    });
+    fireEvent.click(within(forge).getByTestId('forge-submit-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agents/k3/look')[0]?.body).toEqual({ asset_id: 'look-v2' }));
+    expect(api.find('PUT', '/api/agents/k3')).toHaveLength(1);
+  });
 
-    // 3. Open KnightForgeModal in edit mode and delete the last trigger
-    fireEvent.click(screen.getByTestId('edit-knight-btn'));
-    const triggerId = FALLBACK_STARTER_KNIGHTS[0].triggers![0].id;
-    const triggerRow = await screen.findByTestId(`forge-trigger-row-${triggerId}`);
-    expect(triggerRow).toBeTruthy();
+  it('forge LOOK: [GENERATE NEW LOOK] queues a 1-credit gallery job tied to the knight', async () => {
+    const api = stubApi();
+    renderPage();
+    const brann = await selectKnight('brann');
+    fireEvent.click(within(brann).getByTestId('edit-knight-btn'));
+    const forge = await screen.findByTestId('knight-forge-modal');
+    await waitFor(() => expect(within(forge).getByTestId('forge-look-cost').textContent).toContain('balance 2'));
+    fireEvent.click(within(forge).getByTestId('forge-generate-look-btn'));
+    await waitFor(() =>
+      expect(api.find('POST', '/api/gallery/jobs')[0]?.body).toEqual({ count: 1, kind: 'knight', archetype: 'vanguard', gender: 'male', assign_to_agent_id: 'k3' }),
+    );
+    expect((await within(forge).findByTestId('forge-look-queued')).textContent).toContain('pending review in the Gallery');
+    // Nothing assigned yet: the look waits for review.
+    expect(api.find('POST', '/api/agents/k3/look')).toHaveLength(0);
+  });
 
-    fireEvent.click(screen.getByTestId(`forge-delete-trigger-${triggerId}`));
-
-    await waitFor(() => {
-      expect(screen.queryByTestId(`forge-trigger-row-${triggerId}`)).toBeNull();
-    });
+  it('forge LOOK for a new knight: the picked look and a generation apply after create', async () => {
+    const api = stubApi();
+    renderPage();
+    fireEvent.click(await screen.findByTestId('forge-knight-btn'));
+    const forge = await screen.findByTestId('knight-forge-modal');
+    fireEvent.change(within(forge).getByTestId('forge-name-input'), { target: { value: 'Ser Quill' } });
+    fireEvent.click(await within(forge).findByTestId('forge-look-option-look-p1'));
+    await waitFor(() => expect((within(forge).getByTestId('forge-generate-look-btn') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(forge).getByTestId('forge-generate-look-btn'));
+    expect(within(forge).getByTestId('forge-generate-look-btn').getAttribute('aria-pressed')).toBe('true');
+    expect(within(forge).getByTestId('forge-look-after-note').textContent).toContain('pending review in the Gallery');
+    expect(api.find('POST', '/api/gallery/jobs')).toHaveLength(0);
+    fireEvent.click(within(forge).getByTestId('forge-submit-btn'));
+    await waitFor(() => expect(api.find('POST', '/api/agents')).toHaveLength(1));
+    await waitFor(() => expect(api.find('POST', '/api/agents/k-new/look')[0]?.body).toEqual({ asset_id: 'look-p1' }));
+    await waitFor(() =>
+      expect(api.find('POST', '/api/gallery/jobs')[0]?.body).toEqual({ count: 1, kind: 'knight', archetype: 'paladin', gender: 'male', assign_to_agent_id: 'k-new' }),
+    );
   });
 });

@@ -16,6 +16,9 @@ export interface ComposerProps {
   onSend: (messageText?: string) => void | Promise<void>;
   onAbort: () => void;
   streaming: boolean;
+  /** Read-only context (a legacy session): no typing, no sending. */
+  disabled?: boolean;
+  disabledReason?: string;
 }
 
 export function Composer({
@@ -24,6 +27,8 @@ export function Composer({
   onSend,
   onAbort,
   streaming,
+  disabled = false,
+  disabledReason,
 }: ComposerProps): React.ReactElement {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [caretPos, setCaretPos] = useState<number>(value.length);
@@ -32,11 +37,11 @@ export function Composer({
   const parsed = useMemo(() => parseComposerDraft(value), [value]);
 
   const suggestions = useMemo<ComposerSuggestion[]>(
-    () => suggestForCaret(value, caretPos, { includeOfflineMockOnly: true }),
+    () => suggestForCaret(value, caretPos),
     [value, caretPos],
   );
 
-  const canSend = value.trim().length > 0 && !streaming;
+  const canSend = value.trim().length > 0 && !streaming && !disabled;
 
   const handleToggleMention = (token: string) => {
     const next = toggleMentionInDraft(value, token);
@@ -102,11 +107,11 @@ export function Composer({
     <form
       onSubmit={handleSubmit}
       data-testid="hermes-composer-form"
-      className="relative border-t border-fui-border pt-2.5 space-y-2"
+      className="relative border-t border-fui-hairline pt-2.5 space-y-2"
     >
       {/* Quick-insert @mentions & /command tactical chip bar (04:21, 04:39-57) */}
       <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
-        <span className="text-fui-text-secondary uppercase mr-1">CONTEXT:</span>
+        <span className="text-fui-muted uppercase mr-1">CONTEXT:</span>
         {HERMES_MENTIONS.map((m) => {
           const active = parsed.mentions.includes(m.token);
           return (
@@ -114,32 +119,35 @@ export function Composer({
               key={m.token}
               type="button"
               data-testid={`hermes-chip-${m.token.slice(1)}`}
+              disabled={disabled}
               title={m.label}
               onClick={() => handleToggleMention(m.token)}
-              className={`border px-1.5 py-0.5 font-mono text-xs ${
+              className={`border px-1.5 py-0.5 font-mono text-xs disabled:opacity-40 ${
                 active
-                  ? 'border-fui-cyan bg-fui-bg-elevated text-fui-cyan font-semibold'
-                  : 'border-fui-border bg-fui-bg-carbon text-fui-text-secondary hover:border-fui-cyan hover:text-fui-text-primary'
+                  ? 'border-fui-cyan bg-fui-arena text-fui-cyan font-semibold'
+                  : 'border-fui-hairline bg-fui-carbon text-fui-muted hover:border-fui-cyan hover:text-fui-stark'
               }`}
             >
               {m.token}
             </button>
           );
         })}
-        <span className="text-fui-text-secondary uppercase ml-2 mr-1">DIRECTIVES:</span>
-        {HERMES_SLASH_COMMANDS.map((c) => {
+        <span className="text-fui-muted uppercase ml-2 mr-1">DIRECTIVES:</span>
+        {/* `/mcp <tool> <json>` was the legacy offline mock's; the gateway has no such command. */}
+        {HERMES_SLASH_COMMANDS.filter((c) => !c.offlineMockOnly).map((c) => {
           const active = parsed.slashCommand === c.command;
           return (
             <button
               key={c.command}
               type="button"
               data-testid={`hermes-cmd-${c.command.slice(1)}`}
+              disabled={disabled}
               title={c.label}
               onClick={() => handleToggleCommand(c.command)}
-              className={`border px-1.5 py-0.5 font-mono text-xs ${
+              className={`border px-1.5 py-0.5 font-mono text-xs disabled:opacity-40 ${
                 active
-                  ? 'border-fui-orange bg-fui-bg-elevated text-fui-orange font-semibold'
-                  : 'border-fui-border bg-fui-bg-carbon text-fui-text-secondary hover:border-fui-orange hover:text-fui-text-primary'
+                  ? 'border-fui-orange bg-fui-arena text-fui-orange font-semibold'
+                  : 'border-fui-hairline bg-fui-carbon text-fui-muted hover:border-fui-orange hover:text-fui-stark'
               }`}
             >
               {c.command}
@@ -152,9 +160,9 @@ export function Composer({
       {(parsed.mentions.length > 0 || parsed.slashCommand) && (
         <div
           data-testid="hermes-active-tokens"
-          className="flex flex-wrap items-center gap-1.5 border border-fui-border bg-fui-bg-carbon px-2.5 py-1 font-mono text-xs"
+          className="flex flex-wrap items-center gap-1.5 border border-fui-hairline bg-fui-carbon px-2.5 py-1 font-mono text-xs"
         >
-          <span className="text-fui-text-secondary">ARMED_TOKENS:</span>
+          <span className="text-fui-muted">ARMED_TOKENS:</span>
           {parsed.slashCommand && (
             <span className="border border-fui-orange px-1.5 py-0.5 text-fui-orange">
               CMD {parsed.slashCommand}
@@ -174,9 +182,9 @@ export function Composer({
           data-testid="hermes-composer-suggestions"
           role="listbox"
           aria-label="Hermes Composer Suggestions"
-          className="border border-fui-cyan bg-fui-bg-carbon p-1.5 font-mono text-xs space-y-1"
+          className="border border-fui-cyan bg-fui-carbon p-1.5 font-mono text-xs space-y-1"
         >
-          <div className="flex items-center justify-between border-b border-fui-border pb-1 text-fui-text-secondary">
+          <div className="flex items-center justify-between border-b border-fui-hairline pb-1 text-fui-muted">
             <span>AUTOCOMPLETE // TAB OR CLICK TO INSERT</span>
             <span className="text-fui-cyan">[{suggestions.length}]</span>
           </div>
@@ -191,15 +199,24 @@ export function Composer({
                 onClick={() => handleSelectSuggestion(item)}
                 className={`flex items-center justify-between gap-2 border px-2 py-1 text-left font-mono text-xs ${
                   idx === selectedSuggestionIdx
-                    ? 'border-fui-cyan bg-fui-bg-elevated text-fui-text-primary'
-                    : 'border-fui-border bg-fui-bg-panel text-fui-text-secondary hover:border-fui-cyan'
+                    ? 'border-fui-cyan bg-fui-arena text-fui-stark'
+                    : 'border-fui-hairline bg-fui-panel text-fui-muted hover:border-fui-cyan'
                 }`}
               >
                 <span className="font-semibold text-fui-cyan">{item.value}</span>
-                <span className="truncate text-fui-text-secondary">{item.label}</span>
+                <span className="truncate text-fui-muted">{item.label}</span>
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {disabled && disabledReason && (
+        <div
+          data-testid="hermes-composer-disabled-note"
+          className="border border-fui-hairline bg-fui-carbon px-2.5 py-1.5 font-mono text-xs text-fui-muted"
+        >
+          {disabledReason}
         </div>
       )}
 
@@ -223,8 +240,13 @@ export function Composer({
             setCaretPos((e.target as HTMLTextAreaElement).selectionStart ?? value.length)
           }
           onKeyDown={handleKeyDown}
-          placeholder="Ask Hermes (@vault, @youtube, @goals, @todos, @routines, @courses, @portfolio, /deep-plan, /weekly-review, /quiz-me, /rebalance, /mcp)..."
-          className="flex-1 resize-none border border-fui-border bg-fui-bg-carbon px-3 py-2 font-mono text-sm text-fui-text-primary placeholder:text-fui-text-muted focus:border-fui-orange focus:outline-none"
+          disabled={disabled}
+          placeholder={
+            disabled
+              ? 'Read-only legacy session'
+              : 'Ask Hermes (@vault, @youtube, @goals, @todos, @routines, @courses, @portfolio, /deep-plan, /weekly-review, /quiz-me, /rebalance)...'
+          }
+          className="flex-1 resize-none border border-fui-hairline bg-fui-carbon px-3 py-2 font-mono text-sm text-fui-stark placeholder:text-fui-muted/75 focus:border-fui-orange focus:outline-none"
         />
 
         <div className="flex flex-col gap-1.5">
@@ -236,7 +258,7 @@ export function Composer({
               e.preventDefault();
               if (canSend) void onSend(value);
             }}
-            className="flex-1 border border-fui-orange bg-fui-orange px-4 py-2 font-mono text-xs font-bold uppercase text-fui-bg-carbon disabled:opacity-40"
+            className="flex-1 border border-fui-orange bg-fui-orange px-4 py-2 font-mono text-xs font-bold uppercase text-fui-carbon disabled:opacity-40"
           >
             {streaming ? 'STREAMING...' : 'SEND'}
           </button>
@@ -245,7 +267,7 @@ export function Composer({
               type="button"
               data-testid="hermes-stop-btn"
               onClick={onAbort}
-              className="border border-fui-red bg-fui-bg-elevated px-3 py-1 font-mono text-xs font-semibold text-fui-red hover:bg-fui-red hover:text-fui-bg-carbon"
+              className="border border-fui-vermilion bg-fui-arena px-3 py-1 font-mono text-xs font-semibold text-fui-vermilion hover:bg-fui-vermilion hover:text-fui-carbon"
             >
               [■ STOP]
             </button>

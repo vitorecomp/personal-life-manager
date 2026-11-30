@@ -1,5 +1,86 @@
 import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+
+/**
+ * Query key of the latest `knight_run_activity` per knight (`{ [agent_id]: activity }`), written by the
+ * stream below and read by the guild hall's bubbles. Never fetched: it only holds what the stream says.
+ */
+export const KNIGHT_ACTIVITY_QUERY_KEY = ['knight-activity'] as const;
+
+export interface KnightActivityEvent {
+  run_id: string;
+  agent_id: string;
+  kind: string;
+  tool?: string | null;
+  verb?: string | null;
+  preview?: string | null;
+  timestamp?: string;
+  /** `Date.now()` when the event arrived. */
+  receivedAt: number;
+}
+
+export type KnightActivityMap = Record<string, KnightActivityEvent>;
+
+export function recordKnightActivity(queryClient: QueryClient, data: Record<string, unknown>): void {
+  const agentId = data.agent_id ?? data.agentId;
+  if (agentId === undefined || agentId === null) return;
+  const event: KnightActivityEvent = {
+    run_id: String(data.run_id ?? data.runId ?? ''),
+    agent_id: String(agentId),
+    kind: String(data.kind ?? 'message'),
+    tool: typeof data.tool === 'string' ? data.tool : null,
+    verb: typeof data.verb === 'string' ? data.verb : null,
+    preview: typeof data.preview === 'string' ? data.preview : null,
+    timestamp: typeof data.timestamp === 'string' ? data.timestamp : undefined,
+    receivedAt: Date.now(),
+  };
+  queryClient.setQueryData<KnightActivityMap>(KNIGHT_ACTIVITY_QUERY_KEY, (prev) => ({
+    ...(prev ?? {}),
+    [event.agent_id]: event,
+  }));
+}
+
+/**
+ * Character gallery (Config › GALLERY): the generation job list, the character assets (every list and
+ * detail lives under `['gallery', …]`) and the credits. `gallery_job_updated` patches the job in place
+ * (progress bars move without a refetch) and refreshes the assets and credits when a job ends.
+ */
+export const GALLERY_QUERY_KEY = ['gallery'] as const;
+export const GALLERY_JOBS_QUERY_KEY = ['gallery-jobs'] as const;
+export const GALLERY_CREDITS_QUERY_KEY = ['gallery-credits'] as const;
+
+const GALLERY_JOB_TERMINAL = new Set(['done', 'failed', 'cancelled']);
+
+export function recordGalleryJobUpdate(queryClient: QueryClient, data: Record<string, unknown>): void {
+  const rawId = data.job_id ?? data.jobId ?? data.id;
+  const jobId = rawId === undefined || rawId === null ? null : String(rawId);
+  const status = typeof data.status === 'string' ? data.status.toLowerCase() : null;
+  let patched = false;
+  if (jobId) {
+    queryClient.setQueryData<unknown>(GALLERY_JOBS_QUERY_KEY, (prev: unknown) => {
+      if (!Array.isArray(prev)) return prev;
+      return prev.map((job) => {
+        if (!job || typeof job !== 'object' || String((job as { id?: unknown }).id) !== jobId) return job;
+        patched = true;
+        const current = job as Record<string, unknown>;
+        return {
+          ...current,
+          ...(status ? { status } : {}),
+          ...(data.progress && typeof data.progress === 'object' ? { progress: data.progress } : {}),
+          ...(data.asset_id !== undefined && data.asset_id !== null ? { asset_id: String(data.asset_id) } : {}),
+          ...(typeof data.error === 'string' ? { error: data.error } : {}),
+          updated_at: typeof data.timestamp === 'string' ? data.timestamp : new Date().toISOString(),
+        };
+      });
+    });
+  }
+  // A job we don't know yet (queued from another tab, a regenerated pose): fetch the list.
+  if (!patched) void queryClient.invalidateQueries({ queryKey: GALLERY_JOBS_QUERY_KEY });
+  if (!status || GALLERY_JOB_TERMINAL.has(status)) {
+    void queryClient.invalidateQueries({ queryKey: GALLERY_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: GALLERY_CREDITS_QUERY_KEY });
+  }
+}
 
 export function useEventStream(): void {
   const queryClient = useQueryClient();
@@ -61,6 +142,7 @@ export function useEventStream(): void {
         queryClient.invalidateQueries({ queryKey: ['mcp-undo'] });
         queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
         queryClient.invalidateQueries({ queryKey: ['hermes-session'] });
+        queryClient.invalidateQueries({ queryKey: ['guild-state'] });
       }
       if (eventType.includes('knight') || eventType.includes('agent')) {
         queryClient.invalidateQueries({ queryKey: ['agents'] });
@@ -69,6 +151,8 @@ export function useEventStream(): void {
         queryClient.invalidateQueries({ queryKey: ['agent-run-detail'] });
         queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
         queryClient.invalidateQueries({ queryKey: ['hermes-sessions-sync'] });
+        queryClient.invalidateQueries({ queryKey: ['guild-state'] });
+        queryClient.invalidateQueries({ queryKey: ['guild-runs'] });
       }
       if (
         eventType.includes('youtube') ||
@@ -128,6 +212,8 @@ export function useEventStream(): void {
       'portfolio_price_alert',
       'goal_pace_at_risk',
       'knight_run_updated',
+      'knight_run_activity',
+      'gallery_job_updated',
       'mcp_approval_required',
       'mcp_undo_available',
       'companion_nudge',
@@ -172,6 +258,16 @@ export function useEventStream(): void {
           } catch {
             // Ignore non-JSON frame
           }
+        }
+        // A character generation job moved: patch its progress, refresh the gallery when it ends.
+        if (parsedType === 'gallery_job_updated') {
+          recordGalleryJobUpdate(queryClient, parsedData ?? {});
+          return;
+        }
+        // Tool calls and messages of a running knight: only the guild bubbles change, nothing to refetch.
+        if (parsedType === 'knight_run_activity') {
+          if (parsedData) recordKnightActivity(queryClient, parsedData);
+          return;
         }
         if (parsedType === 'knight_run_updated' && parsedData) {
           const rawAgentId = parsedData.agent_id ?? parsedData.agentId;

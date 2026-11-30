@@ -9,6 +9,11 @@
  * - `features/**` never import `app/**` (the shell depends on features, not the reverse).
  * - Nothing imports the pre-restructure folders (`src/pages`, `src/components`, `src/api`,
  *   `src/store`) or the old root `src/App.tsx` / `src/router.tsx`, and those no longer exist.
+ *
+ * And one network rule: the browser talks only to the app backend (`/api/*`, `/mcp`), never to the
+ * Hermes gateway or an AI provider. Web source may not hand an absolute http(s)/ws(s) URL to `fetch`,
+ * `EventSource`, `WebSocket` or the `shared/api/http` helpers, nor carry a gateway path (`/v1/…`), the
+ * gateway port 8642 or a provider host. Comments and prose strings (user-facing text) don't count.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -196,5 +201,137 @@ describe('web architecture: one folder per page domain', () => {
         `features/${feature}/index.ts`,
       ).toBe(true);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The browser talks only to the app backend
+// ---------------------------------------------------------------------------
+
+/** Hosts of AI providers / the Hermes gateway the web app must never call directly. */
+const PROVIDER_HOSTS = [
+  'generativelanguage.googleapis.com',
+  'aiplatform.googleapis.com',
+  'api.openai.com',
+  'api.anthropic.com',
+  'openrouter.ai',
+  'api.mistral.ai',
+  'api.groq.com',
+  'api.together.xyz',
+  'api.cohere.ai',
+  'api.cohere.com',
+  'api.deepseek.com',
+  'api.x.ai',
+  'nousresearch.com',
+];
+
+const NETWORK_CALL_RE =
+  /\b(?:fetch|EventSource|WebSocket|apiGet|apiPost|apiPut|apiPatch|apiDelete|requestJson)\s*\(\s*(['"`])(?:https?|wss?):\/\//g;
+
+/**
+ * Source with comments removed and prose strings (literals with whitespace in their static text:
+ * labels, error messages) emptied, so only code and URL-like literals remain. Template literal
+ * expressions are kept in the static-text check's place (`${base}/v1/runs` stays).
+ */
+function stripCommentsAndProse(src: string): string {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    const n = src[i + 1];
+    if (c === '/' && n === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && n === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const start = i;
+      i++;
+      while (i < src.length && src[i] !== c) {
+        if (src[i] === '\\') i++;
+        else if (c !== '`' && src[i] === '\n') break;
+        i++;
+      }
+      i++;
+      const literal = src.slice(start, i);
+      const body = literal.slice(1, -1);
+      const staticText = c === '`' ? body.replace(/\$\{[^}]*\}/g, '') : body;
+      out += /\s/.test(staticText) ? `${c}${c}` : literal;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/** Why a web source file breaks the backend-only network rule (empty when it doesn't). */
+function networkViolations(src: string): string[] {
+  const code = stripCommentsAndProse(src);
+  const out: string[] = [];
+  for (const m of code.matchAll(NETWORK_CALL_RE)) {
+    out.push(`absolute URL handed to a network call: ${m[0].trim()}…`);
+  }
+  for (const m of code.matchAll(/(['"`])[^'"`\n]*\/v1(?:\/|\1|\?)/g)) {
+    out.push(`gateway path in ${m[0]}`);
+  }
+  if (/(?<![\w.])8642(?!\w)/.test(code)) out.push('the Hermes gateway port 8642');
+  const lower = code.toLowerCase();
+  for (const host of PROVIDER_HOSTS) {
+    if (lower.includes(host)) out.push(`provider host ${host}`);
+  }
+  return out;
+}
+
+function listWebSources(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listWebSources(full));
+    else if (/\.(tsx?|jsx?|mjs)$/.test(entry.name) && !/\.test\.(tsx?|jsx?)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+describe('web architecture: the browser talks only to the app backend', () => {
+  it('flags gateway / provider calls but not comments, prose or relative app routes', () => {
+    // Allowed.
+    expect(networkViolations("await fetch('/api/gallery/jobs', { method: 'POST' });")).toEqual([]);
+    expect(networkViolations("new EventSource('/api/events/stream');")).toEqual([]);
+    expect(networkViolations('apiGet(`/api/agents/${id}/look`);')).toEqual([]);
+    expect(networkViolations('// The gateway answers on http://127.0.0.1:8642/v1/runs (server side).')).toEqual([]);
+    expect(networkViolations('/** `POST /v1/runs/{id}/approval` accepts once|session|always|deny. */')).toEqual([]);
+    expect(networkViolations("setError('The gateway at http://127.0.0.1:8642/v1 is offline');")).toEqual([]);
+    expect(networkViolations("const href = 'https://github.com/NousResearch/hermes-agent';")).toEqual([]);
+    expect(networkViolations("const origin = 'http://127.0.0.1:8080';")).toEqual([]);
+    expect(networkViolations('const width = 86420;')).toEqual([]);
+
+    // Refused.
+    expect(networkViolations("fetch('http://127.0.0.1:8080/api/health');")[0]).toMatch(/absolute URL/);
+    expect(networkViolations('new EventSource(`https://example.com/stream`);')[0]).toMatch(/absolute URL/);
+    expect(networkViolations("apiPost('https://api.openai.com/v1/chat/completions', body);").join(' ')).toMatch(/absolute URL/);
+    expect(networkViolations("const runs = '/v1/runs';")[0]).toMatch(/gateway path/);
+    expect(networkViolations('const url = `${base}/v1/runs/${id}/events`;')[0]).toMatch(/gateway path/);
+    expect(networkViolations("const base = '/p/knight-x/v1';")[0]).toMatch(/gateway path/);
+    expect(networkViolations('const port = 8642;')[0]).toMatch(/8642/);
+    expect(networkViolations("const host = 'generativelanguage.googleapis.com';")[0]).toMatch(/provider host/);
+  });
+
+  it('src/ never calls the Hermes gateway or an AI provider', () => {
+    const files = listWebSources(SRC_DIR);
+    expect(files.length).toBeGreaterThan(100);
+    const violations: string[] = [];
+    for (const full of files) {
+      const file = path.relative(SRC_DIR, full).split(path.sep).join('/');
+      if (file === THIS_FILE) continue;
+      for (const v of networkViolations(fs.readFileSync(full, 'utf8'))) violations.push(`${file}: ${v}`);
+    }
+    expect(violations).toEqual([]);
   });
 });

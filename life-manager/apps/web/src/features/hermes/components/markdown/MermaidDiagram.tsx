@@ -47,9 +47,9 @@ export function MermaidDiagram({ code }: MermaidDiagramProps): React.ReactElemen
     return (
       <figure
         data-testid="hermes-mermaid-diagram"
-        className="my-2 border border-fui-border bg-fui-bg-carbon p-3 overflow-x-auto"
+        className="my-2 border border-fui-hairline bg-fui-carbon p-3 overflow-x-auto"
       >
-        <div className="mb-2 flex items-center justify-between border-b border-fui-border pb-1 font-mono text-xs text-fui-text-secondary">
+        <div className="mb-2 flex items-center justify-between border-b border-fui-hairline pb-1 font-mono text-xs text-fui-muted">
           <span>[MERMAID // DIAGRAM]</span>
           <span className="text-fui-cyan">SVG_STRICT</span>
         </div>
@@ -64,15 +64,15 @@ export function MermaidDiagram({ code }: MermaidDiagramProps): React.ReactElemen
     <div
       data-testid="hermes-mermaid-fallback"
       data-mermaid-status={state.status}
-      className="my-2 border border-fui-border bg-fui-bg-carbon p-3"
+      className="my-2 border border-fui-hairline bg-fui-carbon p-3"
     >
-      <div className="mb-1.5 flex items-center justify-between border-b border-fui-border pb-1 font-mono text-xs text-fui-text-secondary">
+      <div className="mb-1.5 flex items-center justify-between border-b border-fui-hairline pb-1 font-mono text-xs text-fui-muted">
         <span>[MERMAID // SOURCE]</span>
         <span className="text-fui-orange">
           {state.status === 'loading' ? 'PARSING_DIAGRAM' : 'SOURCE_FALLBACK'}
         </span>
       </div>
-      <pre className="overflow-x-auto font-mono text-xs text-fui-text-primary whitespace-pre-wrap">
+      <pre className="overflow-x-auto font-mono text-xs text-fui-stark whitespace-pre-wrap">
         <code>{code}</code>
       </pre>
     </div>

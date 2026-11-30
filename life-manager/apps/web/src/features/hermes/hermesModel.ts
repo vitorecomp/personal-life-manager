@@ -247,27 +247,34 @@ export function toggleSlashCommandInDraft(draft: string, command: string): strin
 
 export type RailGroupId = 'pinned' | 'today' | 'previous7' | 'older' | 'archive';
 
-export interface RailFolder {
-  /** `null` = archived sessions without the folder distinction. */
+export interface RailFolder<T> {
   name: string;
   kind: 'archived' | 'folder';
-  sessions: HermesSessionDto[];
+  sessions: T[];
 }
 
-export interface RailGroup {
+export interface RailGroup<T> {
   id: RailGroupId;
   label: string;
-  sessions: HermesSessionDto[];
-  folders: RailFolder[];
+  sessions: T[];
+  folders: RailFolder<T>[];
   count: number;
+}
+
+/** What the rail needs to know about a session to bucket it. */
+export interface RailFacts {
+  pinned: boolean;
+  archived: boolean;
+  folder: string | null | undefined;
+  activityIso: string | null | undefined;
 }
 
 export function sessionActivityIso(session: HermesSessionDto): string {
   return session.last_message_at || session.updated_at || session.created_at || '';
 }
 
-function activityMs(session: HermesSessionDto): number {
-  const ms = Date.parse(sessionActivityIso(session));
+function isoMs(iso: string | null | undefined): number {
+  const ms = Date.parse(iso ?? '');
   return Number.isNaN(ms) ? 0 : ms;
 }
 
@@ -281,37 +288,43 @@ function startOfLocalDay(now: Date): number {
  * Sessions older than seven days that are neither archived nor foldered go to `Older`, a bucket
  * the specification does not name but without which they would be unreachable.
  */
-export function groupSessionsForRail(sessions: readonly HermesSessionDto[], now: Date): RailGroup[] {
+export function groupForRail<T>(
+  items: readonly T[],
+  facts: (item: T) => RailFacts,
+  now: Date,
+): RailGroup<T>[] {
   const dayStart = startOfLocalDay(now);
   const weekStart = dayStart - 7 * 86_400_000;
 
-  const pinned: HermesSessionDto[] = [];
-  const today: HermesSessionDto[] = [];
-  const previous7: HermesSessionDto[] = [];
-  const older: HermesSessionDto[] = [];
-  const archived: HermesSessionDto[] = [];
-  const folders = new Map<string, HermesSessionDto[]>();
+  const pinned: T[] = [];
+  const today: T[] = [];
+  const previous7: T[] = [];
+  const older: T[] = [];
+  const archived: T[] = [];
+  const folders = new Map<string, T[]>();
 
-  const ordered = [...sessions].sort((a, b) => activityMs(b) - activityMs(a));
-  for (const session of ordered) {
-    const folder = (session.folder_name ?? '').trim();
-    if (session.archived) {
-      archived.push(session);
-    } else if (session.pinned) {
-      pinned.push(session);
+  const ordered = items
+    .map((item) => ({ item, f: facts(item) }))
+    .sort((a, b) => isoMs(b.f.activityIso) - isoMs(a.f.activityIso));
+  for (const { item, f } of ordered) {
+    const folder = (f.folder ?? '').trim();
+    if (f.archived) {
+      archived.push(item);
+    } else if (f.pinned) {
+      pinned.push(item);
     } else if (folder) {
       const list = folders.get(folder) ?? [];
-      list.push(session);
+      list.push(item);
       folders.set(folder, list);
     } else {
-      const ms = activityMs(session);
-      if (ms >= dayStart) today.push(session);
-      else if (ms >= weekStart) previous7.push(session);
-      else older.push(session);
+      const ms = isoMs(f.activityIso);
+      if (ms >= dayStart) today.push(item);
+      else if (ms >= weekStart) previous7.push(item);
+      else older.push(item);
     }
   }
 
-  const archiveFolders: RailFolder[] = [];
+  const archiveFolders: RailFolder<T>[] = [];
   for (const name of [...folders.keys()].sort((a, b) => a.localeCompare(b))) {
     archiveFolders.push({ name, kind: 'folder', sessions: folders.get(name) ?? [] });
   }
@@ -320,7 +333,7 @@ export function groupSessionsForRail(sessions: readonly HermesSessionDto[], now:
   }
   const archiveCount = archiveFolders.reduce((sum, f) => sum + f.sessions.length, 0);
 
-  const groups: RailGroup[] = [
+  return [
     { id: 'pinned', label: 'Pinned', sessions: pinned, folders: [], count: pinned.length },
     { id: 'today', label: 'Today', sessions: today, folders: [], count: today.length },
     {
@@ -339,7 +352,6 @@ export function groupSessionsForRail(sessions: readonly HermesSessionDto[], now:
       count: archiveCount,
     },
   ];
-  return groups;
 }
 
 export function originLabel(origin: string | null | undefined): string {
@@ -375,6 +387,13 @@ export function formatActivityTime(iso: string | null | undefined, now: Date): s
 // ---------------------------------------------------------------------------
 // Transcript
 // ---------------------------------------------------------------------------
+
+/** Thinking Orb progress (legacy `thinking` frames carry it; gateway turns have none). */
+export interface TurnOrbState {
+  verticesLit: number;
+  ringsLocked: number;
+  phase: string;
+}
 
 export interface ToolCallView {
   toolName: string;
@@ -666,14 +685,4 @@ export function transcriptToMarkdown(
     lines.push(`## ${who}`, '', message.content.trim(), '');
   }
   return lines.join('\n').trimEnd() + '\n';
-}
-
-/** Session key for a session started in the full Hermes view. */
-export function newHermesSessionKey(): string {
-  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
-  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
-    return `sess_${cryptoObj.randomUUID().replace(/-/g, '')}`;
-  }
-  const rand = () => Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
-  return `sess_${Date.now().toString(16)}${rand()}${rand()}`;
 }

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../shared/api/http';
 import { streamHermesChat, type HermesStreamFrame } from './hermesStream';
-import { reduceTurnFrame, type LiveTurn } from './hooks/useHermesChat';
 
 function makeSseResponse(chunks: string[], status = 200): Response {
   const encoder = new TextEncoder();
@@ -19,41 +18,12 @@ function makeSseResponse(chunks: string[], status = 200): Response {
   });
 }
 
-function makeInitialTurn(): LiveTurn {
-  return {
-    localId: 'turn-1',
-    sessionKey: 'sess_test',
-    userText: 'Audit @vault',
-    startedAtMs: 1000,
-    finishedAtMs: null,
-    phase: 'waiting',
-    requestedMentions: ['@vault'],
-    slashCommand: null,
-    highLevelRequested: true,
-    thinkingText: '',
-    thinkingReceived: false,
-    orbActive: null,
-    orbState: null,
-    gatewayMode: null,
-    toolCalls: [],
-    undoEvents: [],
-    approvalEvents: [],
-    text: '',
-    tokenFrames: 0,
-    unknownFrames: 0,
-    done: null,
-    error: null,
-    baselineCount: 0,
-    baselineLastId: undefined,
-  };
-}
-
-describe('streamHermesChat & reduceTurnFrame SSE pipeline', () => {
+describe('streamHermesChat (legacy client, used by Frieren) SSE pipeline', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('parses chunked SSE frames across arbitrary boundaries and folds thinking, tool_call, undo, approval, token, and done frames', async () => {
+  it('parses chunked SSE frames across arbitrary boundaries and reports thinking, tool_call, undo, approval, token, and done frames', async () => {
     const frames: HermesStreamFrame[] = [];
     const tokens: string[] = [];
 
@@ -99,22 +69,18 @@ describe('streamHermesChat & reduceTurnFrame SSE pipeline', () => {
     expect(tokens).toEqual(['Hello ', 'Hermes!']);
     expect(frames).toHaveLength(7);
 
-    let state = makeInitialTurn();
-    for (const frame of frames) {
-      state = reduceTurnFrame(state, frame);
-    }
-
-    expect(state.thinkingText).toBe('Scanning Second Brain');
-    expect(state.orbActive).toBe(true);
-    expect(state.orbState?.ringsLocked).toBe(2);
-    expect(state.toolCalls).toHaveLength(1);
-    expect(state.toolCalls[0]?.toolName).toBe('todo_create');
-    expect(state.undoEvents).toHaveLength(1);
-    expect(state.undoEvents[0]?.undoId).toBe('undo_1');
-    expect(state.approvalEvents).toHaveLength(1);
-    expect(state.approvalEvents[0]?.approvalId).toBe('appr_1');
-    expect(state.text).toBe('Hello Hermes!');
-    expect(state.done?.tokenCount).toBe(42);
+    expect(frames.map((f) => f.type)).toEqual([
+      'thinking',
+      'tool_call',
+      'undo_available',
+      'approval_required',
+      'token',
+      'token',
+      'done',
+    ]);
+    expect(frames[1]?.undo_id).toBe('undo_1');
+    expect(frames[3]?.approval_id).toBe('appr_1');
+    expect(frames[6]?.token_count).toBe(42);
   });
 
   it('throws structured ApiError when /api/hermes/chat/stream returns non-2xx JSON error', async () => {

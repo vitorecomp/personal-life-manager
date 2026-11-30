@@ -4,10 +4,9 @@ import {
   describeUndoTarget,
   extractCitedNotePaths,
   formatCountdown,
-  groupSessionsForRail,
+  groupForRail,
   humanizeToolName,
   mentionSource,
-  newHermesSessionKey,
   originLabel,
   parseComposerDraft,
   parseEditedPayload,
@@ -79,7 +78,7 @@ describe('hermesModel — pure workspace logic', () => {
     const prev7Iso = new Date(now.getTime() - 3 * 86_400_000).toISOString();
     const olderIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
 
-    const groups = groupSessionsForRail(
+    const groups = groupForRail(
       [
         makeSession({ session_key: 'sess_pinned', pinned: true, updated_at: prev7Iso }),
         makeSession({ session_key: 'sess_today', updated_at: todayIso }),
@@ -88,6 +87,12 @@ describe('hermesModel — pure workspace logic', () => {
         makeSession({ session_key: 'sess_archived', archived: true, updated_at: todayIso }),
         makeSession({ session_key: 'sess_knight', folder_name: 'Knight Runs', updated_at: todayIso }),
       ],
+      (s) => ({
+        pinned: s.pinned,
+        archived: s.archived,
+        folder: s.folder_name,
+        activityIso: s.updated_at,
+      }),
       now,
     );
 
@@ -161,7 +166,7 @@ describe('hermesModel — pure workspace logic', () => {
     expect(cited).toEqual(['01-inbox/2026-W46.md', 'lists/youtube/rust-async.md']);
   });
 
-  it('formats distilled Markdown transcripts and session keys', () => {
+  it('formats distilled Markdown transcripts and origin labels', () => {
     const md = transcriptToMarkdown('Q4 Strategy', 'sess_q4', [
       { role: 'user', rawRole: 'user', content: 'Review @goals' },
       { role: 'assistant', rawRole: 'assistant', content: 'All 3 KRs are on track.' },
@@ -169,7 +174,6 @@ describe('hermesModel — pure workspace logic', () => {
     expect(md).toContain('# Q4 Strategy');
     expect(md).toContain('## Operator\n\nReview @goals');
     expect(md).toContain('## Hermes\n\nAll 3 KRs are on track.');
-    expect(newHermesSessionKey()).toMatch(/^sess_[a-f0-9]+$/);
     expect(originLabel('frieren_popover')).toBe('FRIEREN');
     expect(originLabel('knight_run')).toBe('KNIGHT_RUN');
   });

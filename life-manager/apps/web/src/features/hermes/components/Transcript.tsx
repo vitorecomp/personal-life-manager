@@ -31,7 +31,8 @@ export interface TranscriptProps {
     payloadOverride?: unknown,
   ) => void | Promise<void>;
   onReject: (approvalId: string) => void | Promise<void>;
-  onForkFromTurn: (turnIndex: number) => void | Promise<void>;
+  /** Omitted for read-only transcripts (the legacy archive): no fork buttons. */
+  onForkFromTurn?: (turnIndex: number) => void | Promise<void>;
   onSelectCitation: (notePath: string) => void;
 }
 
@@ -41,7 +42,7 @@ function ToolCallBadge({ tc }: { tc: ToolCallView }): React.ReactElement {
     tc.autonomyTier === 'REQUIRE_APPROVAL'
       ? 'border-fui-orange text-fui-orange'
       : tc.autonomyTier === 'IMMEDIATE_UNDO'
-        ? 'border-fui-green text-fui-green'
+        ? 'border-fui-phosphor text-fui-phosphor'
         : 'border-fui-cyan text-fui-cyan';
 
   return (
@@ -49,33 +50,33 @@ function ToolCallBadge({ tc }: { tc: ToolCallView }): React.ReactElement {
       data-testid="hermes-tool-call-card"
       data-tool-name={tc.toolName}
       data-tool-tier={tc.autonomyTier}
-      className="border border-fui-border bg-fui-bg-carbon p-2.5 font-mono text-xs space-y-1"
+      className="border border-fui-hairline bg-fui-carbon p-2.5 font-mono text-xs space-y-1"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className={`border px-1.5 py-0.5 font-semibold ${tierColor}`}>
             /MCP // {tc.autonomyTier}
           </span>
-          <span className="font-semibold text-fui-text-primary">
+          <span className="font-semibold text-fui-stark">
             {headline.domain} // {headline.action}
           </span>
-          <span className="text-fui-text-muted">({tc.toolName})</span>
+          <span className="text-fui-muted/75">({tc.toolName})</span>
         </div>
         <span className="text-fui-cyan uppercase">{tc.status}</span>
       </div>
-      <div className="text-fui-text-secondary">
-        <span className="text-fui-text-muted mr-1">ARGS:</span>
+      <div className="text-fui-muted">
+        <span className="text-fui-muted/75 mr-1">ARGS:</span>
         {summarizePayload(tc.arguments)}
       </div>
       {tc.result !== undefined && (
-        <div className="text-fui-green">
-          <span className="text-fui-text-muted mr-1">RESULT:</span>
+        <div className="text-fui-phosphor">
+          <span className="text-fui-muted/75 mr-1">RESULT:</span>
           {summarizePayload(tc.result)}
         </div>
       )}
       {tc.error && (
-        <div className="text-fui-red">
-          <span className="text-fui-text-muted mr-1">ERROR:</span>
+        <div className="text-fui-vermilion">
+          <span className="text-fui-muted/75 mr-1">ERROR:</span>
           {tc.error}
         </div>
       )}
@@ -148,12 +149,12 @@ export function Transcript({
   return (
     <div
       data-testid="hermes-transcript"
-      className="flex-1 space-y-3 overflow-y-auto border border-fui-border bg-fui-bg-carbon p-3 min-h-0"
+      className="flex-1 space-y-3 overflow-y-auto border border-fui-hairline bg-fui-carbon p-3 min-h-[260px]"
     >
       {/* REF-12 Micro-Animation Telemetry Bar (DOTS = LLM wait, WIFI = SSE stream, ICONS = Vault RAG) */}
       <div
         data-testid="hermes-telemetry-strip"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-border pb-2 font-mono text-xs text-fui-text-secondary"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-hairline pb-2 font-mono text-xs text-fui-muted"
       >
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
@@ -190,9 +191,9 @@ export function Transcript({
       {messages.length === 0 && !pendingUserText && !streaming && (
         <div
           data-testid="hermes-transcript-empty"
-          className="border border-fui-border bg-fui-bg-panel p-4 font-mono text-xs text-fui-text-secondary space-y-1.5"
+          className="border border-fui-hairline bg-fui-panel p-4 font-mono text-xs text-fui-muted space-y-1.5"
         >
-          <div className="font-semibold text-fui-text-primary uppercase">
+          <div className="font-semibold text-fui-stark uppercase">
             HERMES // SECOND BRAIN & LIFE OPS TERMINAL READY
           </div>
           <p>
@@ -222,46 +223,48 @@ export function Transcript({
             data-chat-card={isUser ? 'user' : 'assistant'}
             className={
               isUser
-                ? 'border border-fui-orange bg-fui-bg-panel p-3 space-y-2'
-                : 'border border-fui-cyan bg-fui-bg-elevated p-3 space-y-2.5'
+                ? 'border border-fui-orange bg-fui-panel p-3 space-y-2'
+                : 'border border-fui-cyan bg-fui-arena p-3 space-y-2.5'
             }
           >
             {/* Card Header + [⑂ Fork from turn] */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-border pb-1.5 font-mono text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-hairline pb-1.5 font-mono text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={
                     isUser
-                      ? 'border border-fui-orange bg-fui-bg-carbon px-1.5 py-0.5 font-bold uppercase text-fui-orange'
-                      : 'border border-fui-cyan bg-fui-text-primary px-1.5 py-0.5 font-bold uppercase text-fui-bg-carbon'
+                      ? 'border border-fui-orange bg-fui-carbon px-1.5 py-0.5 font-bold uppercase text-fui-orange'
+                      : 'border border-fui-cyan bg-fui-stark px-1.5 py-0.5 font-bold uppercase text-fui-carbon'
                   }
                 >
                   {isUser ? 'OPERATOR // PROMPT' : 'HERMES // RESPONSE'}
                 </span>
-                <span className="text-fui-text-secondary">TURN #{msg.index + 1}</span>
+                <span className="text-fui-muted">TURN #{msg.index + 1}</span>
                 {msg.gatewayMode && (
-                  <span className="border border-fui-border px-1.5 py-0.5 text-fui-text-muted uppercase">
+                  <span className="border border-fui-hairline px-1.5 py-0.5 text-fui-muted/75 uppercase">
                     {msg.gatewayMode}
                   </span>
                 )}
               </div>
 
-              <button
-                type="button"
-                data-testid={`hermes-fork-turn-${msg.index}`}
-                title="Fork new session from this turn"
-                onClick={() => void onForkFromTurn(msg.index)}
-                className="border border-fui-border bg-fui-bg-carbon px-2 py-0.5 font-mono text-xs text-fui-text-secondary hover:border-fui-cyan hover:text-fui-cyan"
-              >
-                [⑂ Fork from turn]
-              </button>
+              {onForkFromTurn && (
+                <button
+                  type="button"
+                  data-testid={`hermes-fork-turn-${msg.index}`}
+                  title="Fork new session from this turn"
+                  onClick={() => void onForkFromTurn(msg.index)}
+                  className="border border-fui-hairline bg-fui-carbon px-2 py-0.5 font-mono text-xs text-fui-muted hover:border-fui-cyan hover:text-fui-cyan"
+                >
+                  [⑂ Fork from turn]
+                </button>
+              )}
             </div>
 
             {/* Collapsible Reasoning / Thinking Disclosure (F25-R06) */}
             {!isUser && msg.thinking && msg.thinking.trim().length > 0 && (
               <details
                 data-testid="hermes-thinking-block"
-                className="border border-fui-border bg-fui-bg-carbon p-2 font-mono text-xs text-fui-text-secondary"
+                className="border border-fui-hairline bg-fui-carbon p-2 font-mono text-xs text-fui-muted"
               >
                 <summary className="cursor-pointer font-semibold text-fui-cyan">
                   THINKING // REASONING TRACE
@@ -290,10 +293,10 @@ export function Transcript({
         <article
           data-testid="hermes-pending-user-turn"
           data-chat-card="user"
-          className="border border-fui-orange bg-fui-bg-panel p-3 space-y-2"
+          className="border border-fui-orange bg-fui-panel p-3 space-y-2"
         >
-          <div className="flex items-center justify-between border-b border-fui-border pb-1.5 font-mono text-xs">
-            <span className="border border-fui-orange bg-fui-bg-carbon px-1.5 py-0.5 font-bold uppercase text-fui-orange">
+          <div className="flex items-center justify-between border-b border-fui-hairline pb-1.5 font-mono text-xs">
+            <span className="border border-fui-orange bg-fui-carbon px-1.5 py-0.5 font-bold uppercase text-fui-orange">
               OPERATOR // PROMPT (IN_FLIGHT)
             </span>
             <span className="text-fui-cyan">TRANSMITTING...</span>
@@ -307,10 +310,10 @@ export function Transcript({
         <article
           data-testid="hermes-live-assistant-turn"
           data-chat-card="assistant"
-          className="border border-fui-cyan bg-fui-bg-elevated p-3 space-y-2.5"
+          className="border border-fui-cyan bg-fui-arena p-3 space-y-2.5"
         >
-          <div className="flex items-center justify-between border-b border-fui-border pb-1.5 font-mono text-xs">
-            <span className="border border-fui-cyan bg-fui-text-primary px-1.5 py-0.5 font-bold uppercase text-fui-bg-carbon">
+          <div className="flex items-center justify-between border-b border-fui-hairline pb-1.5 font-mono text-xs">
+            <span className="border border-fui-cyan bg-fui-stark px-1.5 py-0.5 font-bold uppercase text-fui-carbon">
               HERMES // STREAMING SYNTHESIS
             </span>
             <span className="text-fui-cyan">{streaming ? 'SSE_ACTIVE' : 'COMPLETE'}</span>
@@ -320,7 +323,7 @@ export function Transcript({
             <details
               open
               data-testid="hermes-thinking-block"
-              className="border border-fui-border bg-fui-bg-carbon p-2 font-mono text-xs text-fui-text-secondary"
+              className="border border-fui-hairline bg-fui-carbon p-2 font-mono text-xs text-fui-muted"
             >
               <summary className="cursor-pointer font-semibold text-fui-cyan">
                 THINKING // REASONING TRACE
@@ -346,9 +349,9 @@ export function Transcript({
         approvals.some((a) => !renderedApprovalIds.has(a.id))) && (
         <section
           data-testid="hermes-mcp-action-ledger"
-          className="space-y-2 border-t border-fui-border pt-2"
+          className="space-y-2 border-t border-fui-hairline pt-2"
         >
-          <div className="font-mono text-xs font-semibold uppercase tracking-wider text-fui-text-secondary">
+          <div className="font-mono text-xs font-semibold uppercase tracking-wider text-fui-muted">
             MCP // AUTONOMY & UNDO LEDGER
           </div>
           {approvals
@@ -383,7 +386,7 @@ export function Transcript({
         <div
           data-testid="hermes-stream-error"
           role="alert"
-          className="border border-fui-red bg-fui-bg-panel px-3 py-2 font-mono text-xs text-fui-red"
+          className="border border-fui-vermilion bg-fui-panel px-3 py-2 font-mono text-xs text-fui-vermilion"
         >
           [STREAM_ERROR] {errorText}
         </div>

@@ -69,7 +69,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { id: 'dashboard', path: '/dashboard', to: '/dashboard', label: 'DASHBOARD', code: '03' },
   { id: 'monitor', path: '/monitor', to: '/monitor', label: 'MONITOR', code: '03K' },
   { id: 'hermes', path: '/hermes', to: '/hermes', label: 'HERMES', code: '04' },
-  { id: 'agents', path: '/agents', to: '/agents', label: 'KNIGHTS', code: '05' },
+  { id: 'agents', path: '/agents', to: '/agents', label: 'GUILD', code: '05' },
   { id: 'todos', path: '/todos', to: '/todos', label: 'TODOS', code: '07' },
   { id: 'routines', path: '/routines', to: '/routines', label: 'ROUTINES', code: '08' },
   { id: 'goals', path: '/goals', to: '/goals', label: 'GOALS', code: '09' },

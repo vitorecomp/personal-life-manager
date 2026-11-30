@@ -45,28 +45,28 @@ export function McpUndoCard({
       data-testid="hermes-undo-card"
       data-undo-id={entry.id}
       data-undone={isUndone ? 'true' : 'false'}
-      className="flex flex-wrap items-center justify-between gap-2 border border-fui-border bg-fui-bg-carbon px-3 py-2 font-mono text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 border border-fui-hairline bg-fui-carbon px-3 py-2 font-mono text-xs"
     >
       <div className="flex flex-wrap items-center gap-2 min-w-0">
-        <span className="border border-fui-green bg-fui-bg-panel px-1.5 py-0.5 text-fui-green font-semibold">
+        <span className="border border-fui-phosphor bg-fui-panel px-1.5 py-0.5 text-fui-phosphor font-semibold">
           TIER_2 // IMMEDIATE_UNDO
         </span>
-        <span className="text-fui-text-primary font-semibold">
+        <span className="text-fui-stark font-semibold">
           {headline.domain} // {headline.action}
         </span>
-        <span className="text-fui-text-secondary truncate">{targetLabel}</span>
-        <span className="border border-fui-border px-1.5 py-0.5 text-fui-cyan">
+        <span className="text-fui-muted truncate">{targetLabel}</span>
+        <span className="border border-fui-hairline px-1.5 py-0.5 text-fui-cyan">
           TTL {isUndone ? 'REVERTED' : (countdown ?? 'EXPIRED')}
         </span>
       </div>
 
       <div className="flex items-center gap-2">
         {statusNote && <span className="text-fui-cyan">{statusNote}</span>}
-        {errorMessage && <span className="text-fui-red">{errorMessage}</span>}
+        {errorMessage && <span className="text-fui-vermilion">{errorMessage}</span>}
         {isUndone ? (
           <span
             data-testid={`hermes-undone-badge-${entry.id}`}
-            className="border border-fui-border bg-fui-bg-panel px-2 py-1 text-fui-text-secondary"
+            className="border border-fui-hairline bg-fui-panel px-2 py-1 text-fui-muted"
           >
             [REVERTED]
           </span>
@@ -76,7 +76,7 @@ export function McpUndoCard({
             data-testid={`hermes-undo-${entry.id}`}
             disabled={busy || expired}
             onClick={() => void onUndo(entry.id)}
-            className="border border-fui-orange bg-fui-bg-elevated px-2.5 py-1 font-mono text-xs font-semibold text-fui-orange hover:bg-fui-orange hover:text-fui-bg-carbon disabled:opacity-40"
+            className="border border-fui-orange bg-fui-arena px-2.5 py-1 font-mono text-xs font-semibold text-fui-orange hover:bg-fui-orange hover:text-fui-carbon disabled:opacity-40"
           >
             {busy ? '[REVERTING...]' : '[Undo]'}
           </button>
@@ -143,25 +143,25 @@ export function McpApprovalCard({
       data-testid="hermes-approval-card"
       data-approval-id={approval.id}
       data-approval-status={statusUpper}
-      className="border border-fui-orange bg-fui-bg-carbon p-3 font-mono text-xs space-y-2"
+      className="border border-fui-orange bg-fui-carbon p-3 font-mono text-xs space-y-2"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-border pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-hairline pb-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="border border-fui-orange bg-fui-bg-panel px-1.5 py-0.5 text-fui-orange font-semibold">
+          <span className="border border-fui-orange bg-fui-panel px-1.5 py-0.5 text-fui-orange font-semibold">
             TIER_3 // REQUIRE_APPROVAL
           </span>
-          <span className="text-fui-text-primary font-semibold">
+          <span className="text-fui-stark font-semibold">
             {headline.domain} // {headline.action}
           </span>
-          <span className="text-fui-text-secondary">{summaryLabel}</span>
+          <span className="text-fui-muted">{summaryLabel}</span>
         </div>
         <span
           data-testid={`hermes-approval-status-${approval.id}`}
           className={`border px-1.5 py-0.5 font-semibold ${
             statusUpper === 'APPROVED'
-              ? 'border-fui-green text-fui-green'
+              ? 'border-fui-phosphor text-fui-phosphor'
               : statusUpper === 'REJECTED'
-                ? 'border-fui-red text-fui-red'
+                ? 'border-fui-vermilion text-fui-vermilion'
                 : 'border-fui-orange text-fui-orange'
           }`}
         >
@@ -186,11 +186,11 @@ export function McpApprovalCard({
               if (validationError) setValidationError(null);
             }}
             rows={5}
-            className="w-full border border-fui-cyan bg-fui-bg-panel p-2 font-mono text-xs text-fui-text-primary focus:outline-none"
+            className="w-full border border-fui-cyan bg-fui-panel p-2 font-mono text-xs text-fui-stark focus:outline-none"
           />
         </div>
       ) : (
-        <pre className="overflow-x-auto border border-fui-border bg-fui-bg-panel p-2 font-mono text-xs text-fui-text-secondary">
+        <pre className="overflow-x-auto border border-fui-hairline bg-fui-panel p-2 font-mono text-xs text-fui-muted">
           <code>{prettyJson(approval.payload_json)}</code>
         </pre>
       )}
@@ -198,7 +198,7 @@ export function McpApprovalCard({
       {(validationError || errorMessage) && (
         <div
           data-testid={`hermes-approval-error-${approval.id}`}
-          className="border border-fui-red bg-fui-bg-panel px-2.5 py-1.5 text-fui-red"
+          className="border border-fui-vermilion bg-fui-panel px-2.5 py-1.5 text-fui-vermilion"
         >
           {validationError ?? errorMessage}
         </div>
@@ -211,7 +211,7 @@ export function McpApprovalCard({
             data-testid={`hermes-approve-${approval.id}`}
             disabled={busy}
             onClick={handleApproveClick}
-            className="border border-fui-green bg-fui-bg-elevated px-2.5 py-1 font-mono text-xs font-semibold text-fui-green hover:bg-fui-green hover:text-fui-bg-carbon disabled:opacity-40"
+            className="border border-fui-phosphor bg-fui-arena px-2.5 py-1 font-mono text-xs font-semibold text-fui-phosphor hover:bg-fui-phosphor hover:text-fui-carbon disabled:opacity-40"
           >
             [✓ Approve]
           </button>
@@ -220,7 +220,7 @@ export function McpApprovalCard({
             data-testid={`hermes-edit-${approval.id}`}
             disabled={busy}
             onClick={handleToggleEdit}
-            className="border border-fui-cyan bg-fui-bg-elevated px-2.5 py-1 font-mono text-xs font-semibold text-fui-cyan hover:bg-fui-cyan hover:text-fui-bg-carbon disabled:opacity-40"
+            className="border border-fui-cyan bg-fui-arena px-2.5 py-1 font-mono text-xs font-semibold text-fui-cyan hover:bg-fui-cyan hover:text-fui-carbon disabled:opacity-40"
           >
             [✎ Edit]
           </button>
@@ -229,7 +229,7 @@ export function McpApprovalCard({
             data-testid={`hermes-cancel-${approval.id}`}
             disabled={busy}
             onClick={() => void onReject(approval.id)}
-            className="border border-fui-red bg-fui-bg-elevated px-2.5 py-1 font-mono text-xs font-semibold text-fui-red hover:bg-fui-red hover:text-fui-bg-carbon disabled:opacity-40"
+            className="border border-fui-vermilion bg-fui-arena px-2.5 py-1 font-mono text-xs font-semibold text-fui-vermilion hover:bg-fui-vermilion hover:text-fui-carbon disabled:opacity-40"
           >
             [✕ Cancel]
           </button>

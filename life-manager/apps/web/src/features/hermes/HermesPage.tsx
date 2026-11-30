@@ -19,7 +19,7 @@ export function HermesPage(): React.ReactElement {
         color: FUI_TOKENS.inkStark,
         borderRadius: '0px',
       }}
-      className={`flex-1 min-h-0 max-h-[calc(100vh-56px)] overflow-hidden p-3 grid gap-3 grid-cols-1 ${
+      className={`flex-1 min-h-0 h-[calc(100vh-56px)] overflow-hidden p-3 grid gap-3 grid-cols-1 grid-rows-[minmax(0,1fr)] ${
         inspectorOpen
           ? 'xl:grid-cols-[280px_minmax(0,1fr)_320px] lg:grid-cols-[260px_minmax(0,1fr)]'
           : 'lg:grid-cols-[280px_minmax(0,1fr)]'

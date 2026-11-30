@@ -44,7 +44,7 @@ export function HermesMarkdown({
       },
       h1({ children }) {
         return (
-          <h1 className="mt-3 mb-2 border-b border-fui-border pb-1 font-mono text-base font-bold uppercase tracking-wider text-fui-text-primary">
+          <h1 className="mt-3 mb-2 border-b border-fui-hairline pb-1 font-mono text-base font-bold uppercase tracking-wider text-fui-stark">
             {children}
           </h1>
         );
@@ -58,7 +58,7 @@ export function HermesMarkdown({
       },
       h3({ children }) {
         return (
-          <h3 className="mt-2 mb-1 font-mono text-xs font-semibold uppercase tracking-wider text-fui-text-primary">
+          <h3 className="mt-2 mb-1 font-mono text-xs font-semibold uppercase tracking-wider text-fui-stark">
             {children}
           </h3>
         );
@@ -74,31 +74,31 @@ export function HermesMarkdown({
       },
       blockquote({ children }) {
         return (
-          <blockquote className="my-2 border border-fui-border bg-fui-bg-carbon px-3 py-2 font-mono text-xs text-fui-text-secondary">
+          <blockquote className="my-2 border border-fui-hairline bg-fui-carbon px-3 py-2 font-mono text-xs text-fui-muted">
             {children}
           </blockquote>
         );
       },
       table({ children }) {
         return (
-          <div className="my-2 overflow-x-auto border border-fui-border">
+          <div className="my-2 overflow-x-auto border border-fui-hairline">
             <table className="w-full border-collapse font-mono text-xs">{children}</table>
           </div>
         );
       },
       thead({ children }) {
-        return <thead className="border-b border-fui-border bg-fui-bg-elevated">{children}</thead>;
+        return <thead className="border-b border-fui-hairline bg-fui-arena">{children}</thead>;
       },
       th({ children }) {
         return (
-          <th className="border-r border-fui-border px-2.5 py-1.5 text-left font-mono text-xs font-semibold uppercase tracking-wider text-fui-cyan last:border-r-0">
+          <th className="border-r border-fui-hairline px-2.5 py-1.5 text-left font-mono text-xs font-semibold uppercase tracking-wider text-fui-cyan last:border-r-0">
             {children}
           </th>
         );
       },
       td({ children }) {
         return (
-          <td className="border-t border-r border-fui-border px-2.5 py-1.5 font-mono text-xs text-fui-text-primary last:border-r-0">
+          <td className="border-t border-r border-fui-hairline px-2.5 py-1.5 font-mono text-xs text-fui-stark last:border-r-0">
             {children}
           </td>
         );
@@ -108,7 +108,7 @@ export function HermesMarkdown({
           return (
             <span
               data-testid="hermes-blocked-link"
-              className="border border-fui-border bg-fui-bg-carbon px-1.5 py-0.5 font-mono text-xs text-fui-text-muted"
+              className="border border-fui-hairline bg-fui-carbon px-1.5 py-0.5 font-mono text-xs text-fui-muted/75"
             >
               {children}
             </span>
@@ -124,7 +124,7 @@ export function HermesMarkdown({
             <button
               type="button"
               onClick={() => onSelectCitation(cleanHref.replace(/^\//, ''))}
-              className="inline-flex items-center gap-1 border border-fui-cyan bg-fui-bg-carbon px-1.5 py-0.5 font-mono text-xs text-fui-cyan hover:bg-fui-bg-hover"
+              className="inline-flex items-center gap-1 border border-fui-cyan bg-fui-carbon px-1.5 py-0.5 font-mono text-xs text-fui-cyan hover:bg-fui-arena"
             >
               <span>[VAULT]</span>
               <span>{children}</span>
@@ -159,13 +159,13 @@ export function HermesMarkdown({
           return (
             <div
               data-testid="hermes-math-fallback"
-              className="my-2 border border-fui-border bg-fui-bg-carbon p-2.5"
+              className="my-2 border border-fui-hairline bg-fui-carbon p-2.5"
             >
-              <div className="mb-1 flex items-center justify-between border-b border-fui-border pb-1 font-mono text-xs text-fui-text-secondary">
+              <div className="mb-1 flex items-center justify-between border-b border-fui-hairline pb-1 font-mono text-xs text-fui-muted">
                 <span>[MATH // SOURCE]</span>
                 <span className="text-fui-orange">RAW_EXPRESSION</span>
               </div>
-              <pre className="overflow-x-auto font-mono text-xs text-fui-text-primary whitespace-pre-wrap">
+              <pre className="overflow-x-auto font-mono text-xs text-fui-stark whitespace-pre-wrap">
                 <code>{rawText}</code>
               </pre>
             </div>
@@ -177,7 +177,7 @@ export function HermesMarkdown({
             return (
               <code
                 data-testid="hermes-math-fallback"
-                className="border border-fui-orange bg-fui-bg-carbon px-1.5 py-0.5 font-mono text-xs text-fui-orange"
+                className="border border-fui-orange bg-fui-carbon px-1.5 py-0.5 font-mono text-xs text-fui-orange"
                 {...rest}
               >
                 {rawText}
@@ -186,7 +186,7 @@ export function HermesMarkdown({
           }
           return (
             <code
-              className="border border-fui-border bg-fui-bg-carbon px-1.5 py-0.5 font-mono text-xs text-fui-cyan"
+              className="border border-fui-hairline bg-fui-carbon px-1.5 py-0.5 font-mono text-xs text-fui-cyan"
               {...rest}
             >
               {children}
@@ -195,12 +195,12 @@ export function HermesMarkdown({
         }
 
         return (
-          <div className="my-2 border border-fui-border bg-fui-bg-carbon">
-            <div className="flex items-center justify-between border-b border-fui-border bg-fui-bg-elevated px-2.5 py-1 font-mono text-xs text-fui-text-secondary">
+          <div className="my-2 border border-fui-hairline bg-fui-carbon">
+            <div className="flex items-center justify-between border-b border-fui-hairline bg-fui-arena px-2.5 py-1 font-mono text-xs text-fui-muted">
               <span>[CODE // {(lang || 'TEXT').toUpperCase()}]</span>
               <span>UTF-8</span>
             </div>
-            <pre className="overflow-x-auto p-2.5 font-mono text-xs text-fui-text-primary">
+            <pre className="overflow-x-auto p-2.5 font-mono text-xs text-fui-stark">
               <code className={codeClass} {...rest}>
                 {rawText}
               </code>

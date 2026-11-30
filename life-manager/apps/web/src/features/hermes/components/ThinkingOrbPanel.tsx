@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { GeodesicThinkingOrb, type ThinkingOrbQueryNode } from '@hermes/ui';
-import { mentionSource, originLabel, type ToolCallView } from '../hermesModel';
-import type { TurnOrbState } from '../hooks/useHermesChat';
+import { mentionSource, originLabel, type ToolCallView, type TurnOrbState } from '../hermesModel';
 
 export interface ThinkingOrbPanelProps {
   streaming: boolean;
@@ -149,20 +148,20 @@ export function ThinkingOrbPanel({
       data-testid="hermes-thinking-orb-panel"
       data-rings-locked={String(completedSteps)}
       data-orb-streaming={streaming ? 'true' : 'false'}
-      className="hermes-orb-panel border border-fui-border bg-fui-bg-panel p-3"
+      className="hermes-orb-panel border border-fui-hairline bg-fui-panel p-3"
     >
       {/* Collapsible inspectable plan-breakdown header (04:33) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-border pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-hairline pb-2">
         <div className="flex items-center gap-2 font-mono text-xs">
-          <span className="border border-fui-orange bg-fui-bg-carbon px-1.5 py-0.5 text-fui-orange font-semibold">
+          <span className="border border-fui-orange bg-fui-carbon px-1.5 py-0.5 text-fui-orange font-semibold">
             REF-08 // GEODESIC_ORB
           </span>
-          <span className="text-fui-text-primary font-semibold uppercase tracking-wider">
+          <span className="text-fui-stark font-semibold uppercase tracking-wider">
             HIGH-LEVEL PLAN SYNTHESIS
           </span>
           <span
             data-testid="hermes-orb-lock-badge"
-            className="border border-fui-border bg-fui-bg-carbon px-1.5 py-0.5 text-fui-cyan"
+            className="border border-fui-hairline bg-fui-carbon px-1.5 py-0.5 text-fui-cyan"
           >
             RINGS_LOCKED: {completedSteps}/3
           </span>
@@ -172,7 +171,7 @@ export function ThinkingOrbPanel({
           data-testid="hermes-plan-breakdown-toggle"
           aria-expanded={breakdownOpen}
           onClick={() => setBreakdownOpen((v) => !v)}
-          className="border border-fui-border bg-fui-bg-elevated px-2.5 py-1 font-mono text-xs text-fui-text-primary hover:border-fui-cyan"
+          className="border border-fui-hairline bg-fui-arena px-2.5 py-1 font-mono text-xs text-fui-stark hover:border-fui-cyan"
         >
           {breakdownOpen ? '[▾ HIDE PLAN BREAKDOWN]' : '[▸ INSPECT PLAN BREAKDOWN]'}
         </button>
@@ -191,24 +190,24 @@ export function ThinkingOrbPanel({
         {breakdownOpen && (
           <div
             data-testid="hermes-plan-breakdown"
-            className="lg:col-span-7 space-y-2 border border-fui-border bg-fui-bg-carbon p-2.5 font-mono text-xs"
+            className="lg:col-span-7 space-y-2 border border-fui-hairline bg-fui-carbon p-2.5 font-mono text-xs"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-border pb-1.5 text-fui-text-secondary">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fui-hairline pb-1.5 text-fui-muted">
               <span className="uppercase tracking-wider">SUB-PLAN RING TELEMETRY</span>
               <div className="flex items-center gap-2">
                 <span className="text-fui-cyan">● VAULT_RAG</span>
                 <span className="text-fui-orange">● MCP_TOOLS</span>
-                <span className="text-fui-green">● GATEWAY_PLAN</span>
+                <span className="text-fui-phosphor">● GATEWAY_PLAN</span>
               </div>
             </div>
 
             <div className="space-y-1.5">
               {stages.map((stage) => {
                 const badgeColor = stage.locked
-                  ? 'border-fui-green text-fui-green'
+                  ? 'border-fui-phosphor text-fui-phosphor'
                   : stage.active
                     ? 'border-fui-orange text-fui-orange'
-                    : 'border-fui-border text-fui-text-muted';
+                    : 'border-fui-hairline text-fui-muted/75';
                 const statusLabel = stage.locked
                   ? 'LOCKED'
                   : stage.active
@@ -219,14 +218,14 @@ export function ThinkingOrbPanel({
                     key={stage.code}
                     data-testid={`hermes-plan-stage-${stage.index}`}
                     data-stage-locked={stage.locked ? 'true' : 'false'}
-                    className="flex items-start justify-between gap-2 border border-fui-border bg-fui-bg-panel px-2.5 py-1.5"
+                    className="flex items-start justify-between gap-2 border border-fui-hairline bg-fui-panel px-2.5 py-1.5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="text-fui-cyan font-semibold">{stage.code}</span>
-                        <span className="text-fui-text-primary">{stage.title}</span>
+                        <span className="text-fui-stark">{stage.title}</span>
                       </div>
-                      <div className="mt-0.5 truncate text-fui-text-secondary">{stage.detail}</div>
+                      <div className="mt-0.5 truncate text-fui-muted">{stage.detail}</div>
                     </div>
                     <span className={`shrink-0 border px-1.5 py-0.5 font-mono text-xs ${badgeColor}`}>
                       {statusLabel}
@@ -239,7 +238,7 @@ export function ThinkingOrbPanel({
             {thinkingText.trim().length > 0 && (
               <div
                 data-testid="hermes-orb-thinking-trace"
-                className="border-t border-fui-border pt-1.5 text-fui-text-secondary"
+                className="border-t border-fui-hairline pt-1.5 text-fui-muted"
               >
                 <span className="text-fui-orange uppercase mr-1.5">[TRACE]</span>
                 <span>{thinkingText}</span>

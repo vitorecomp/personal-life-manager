@@ -1,14 +1,14 @@
 /**
  * Typed bindings for the Hermes Chat Workspace (`/hermes`, module 04):
- * `/api/hermes/*` sessions + gateway health, `/api/mcp/*` approvals + undo,
- * `/api/vault/*` notes + distill, and `/api/agents` (profile / Knight selector).
+ * `/api/hermes/gateway/sessions*` (gateway sessions), `/api/hermes/sessions*` (legacy archive,
+ * read here only) + gateway health, `/api/mcp/*` approvals + undo, `/api/vault/*` notes + distill.
  *
- * Wire shapes are the Rust DTOs in `backend/crates/domain/src/hermes.rs`; the TypeScript
- * types are imported (type-only) from the generated `@hermes/api-client`.
+ * Legacy wire shapes are the Rust DTOs in `backend/crates/domain/src/hermes.rs`, imported
+ * (type-only) from the generated `@hermes/api-client`; the gateway session shapes are declared
+ * below (`backend/crates/domain/src/guild.rs`).
  * Requests go through the shared `shared/api/http.ts` wrapper so that tests can spy on `fetch(url, init)`.
  */
 import type {
-  AgentWithTelemetry,
   DistillVaultResponse,
   HermesChatMessage,
   HermesSession,
@@ -26,10 +26,6 @@ export type McpUndoActionDto = McpUndoAction;
 export type VaultNoteSummaryDto = VaultNoteSummary;
 export type VaultNoteDetailDto = VaultNoteDetail;
 export type DistillVaultResponseDto = DistillVaultResponse;
-export type AgentProfileDto = Pick<
-  AgentWithTelemetry,
-  'id' | 'slug' | 'name' | 'knight_archetype' | 'hermes_profile' | 'is_paused'
->;
 
 export type HermesSessionOrigin = HermesSession['origin'];
 
@@ -93,7 +89,8 @@ export function apiErrorStatus(err: unknown): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Sessions (`hermes_sessions_index`, unified X-Hermes-Session-Key store)
+// Legacy sessions (`hermes_sessions_index`): the local archive, read-only on `/hermes` (Frieren,
+// mobile and Courses still write it)
 // ---------------------------------------------------------------------------
 
 export interface ListHermesSessionsParams {
@@ -134,58 +131,175 @@ export async function getHermesSession(sessionKey: string): Promise<HermesSessio
   }
 }
 
-export interface CreateHermesSessionBody {
-  session_key?: string;
-  title?: string;
-  origin?: HermesSessionOrigin;
-  profile_slug?: string | null;
-  pinned?: boolean;
-  high_level_mode?: boolean;
-  folder_name?: string | null;
-}
-
-export function createHermesSession(body: CreateHermesSessionBody): Promise<HermesSessionDto> {
-  return apiPost<HermesSessionDto>('/api/hermes/sessions', body);
-}
-
-export interface UpdateHermesSessionBody {
-  title?: string;
-  pinned?: boolean;
-  archived?: boolean;
-  folder_name?: string;
-  high_level_mode?: boolean;
-  profile_slug?: string;
-}
-
-export function updateHermesSession(
-  sessionKey: string,
-  patch: UpdateHermesSessionBody,
-): Promise<HermesSessionDto> {
-  return apiPatch<HermesSessionDto>(sessionPath(sessionKey), patch);
-}
-
-export function deleteHermesSession(
-  sessionKey: string,
-): Promise<{ session_key: string; deleted: boolean }> {
-  return apiDelete(sessionPath(sessionKey));
-}
-
-export interface ForkHermesSessionBody {
-  title?: string;
-  /** 0-based index of the last message kept in the branch (`0..=turn_index`). */
-  turn_index?: number;
-  new_session_key?: string;
-}
-
-export function forkHermesSession(
-  sessionKey: string,
-  body: ForkHermesSessionBody = {},
-): Promise<HermesSessionDto> {
-  return apiPost<HermesSessionDto>(`${sessionPath(sessionKey)}/fork`, body);
-}
-
 export function getHermesGatewayHealth(): Promise<HermesGatewayHealth> {
   return apiGet<HermesGatewayHealth>('/api/hermes/health');
+}
+
+// ---------------------------------------------------------------------------
+// Gateway sessions (`/api/hermes/gateway/sessions*`): the Hermes gateway's session store, every
+// source (`api_server`, `telegram`, `cli`, ...), merged with the app's `session_meta`
+// (pinned / folder / archived). Shapes mirror `GatewaySessionView` & co. in
+// `backend/crates/domain/src/guild.rs` (not in the generated client yet).
+// ---------------------------------------------------------------------------
+
+export interface GatewaySessionView {
+  id: string;
+  /** `api_server`, `cli`, `telegram`, `hermes_browser`, ... */
+  source?: string | null;
+  title?: string | null;
+  preview?: string | null;
+  model?: string | null;
+  started_at?: string | null;
+  last_active?: string | null;
+  ended_at?: string | null;
+  end_reason?: string | null;
+  message_count?: number | null;
+  tool_call_count?: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  estimated_cost_usd?: number | null;
+  parent_session_id?: string | null;
+  pinned: boolean;
+  archived: boolean;
+  folder?: string | null;
+  owner_agent_id?: string | null;
+  owner_agent_slug?: string | null;
+  /** `hermes_view` | `frieren_popover` | `knight_run` | `guild` | `council` | `recruit` | `external`. */
+  origin?: string | null;
+}
+
+export interface GatewaySessionList {
+  data: GatewaySessionView[];
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  /** False when the gateway could not be reached (`data` is then empty). */
+  gateway_online: boolean;
+  error?: string | null;
+}
+
+/** One row of `GET /api/hermes/gateway/sessions/{id}/messages` (the gateway's page as is). */
+export interface GatewayMessageRecord {
+  id?: number | string | null;
+  session_id?: string | null;
+  role?: string | null;
+  /** Text, or OpenAI-style content parts. */
+  content?: unknown;
+  tool_call_id?: string | null;
+  tool_calls?: unknown;
+  tool_name?: string | null;
+  /** Epoch seconds (float) or an ISO string. */
+  timestamp?: number | string | null;
+  token_count?: number | null;
+  finish_reason?: string | null;
+  reasoning?: string | null;
+  reasoning_content?: string | null;
+  display_kind?: string | null;
+}
+
+export interface ListGatewaySessionsParams {
+  source?: string | null;
+  /** Only sessions active within the last N minutes. */
+  activeMinutes?: number | null;
+  limit?: number;
+  offset?: number;
+  includeArchived?: boolean;
+}
+
+function gatewaySessionPath(sessionId: string): string {
+  return `/api/hermes/gateway/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+function isGatewaySession(value: unknown): value is GatewaySessionView {
+  return Boolean(value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string');
+}
+
+function normalizeGatewaySession(raw: GatewaySessionView): GatewaySessionView {
+  return { ...raw, pinned: Boolean(raw.pinned), archived: Boolean(raw.archived) };
+}
+
+export async function listGatewaySessions(
+  params: ListGatewaySessionsParams = {},
+): Promise<GatewaySessionList> {
+  const res = await apiGet<Partial<GatewaySessionList> | GatewaySessionView[]>(
+    withQuery('/api/hermes/gateway/sessions', {
+      source: params.source || undefined,
+      active_minutes: params.activeMinutes && params.activeMinutes > 0 ? params.activeMinutes : undefined,
+      limit: params.limit,
+      offset: params.offset,
+      include_archived: params.includeArchived ? true : undefined,
+    }),
+  );
+  const envelope = Array.isArray(res) ? { data: res } : (res ?? {});
+  const data = unwrapList<GatewaySessionView>(envelope, ['sessions'])
+    .filter(isGatewaySession)
+    .map(normalizeGatewaySession);
+  return {
+    data,
+    limit: typeof envelope.limit === 'number' ? envelope.limit : (params.limit ?? data.length),
+    offset: typeof envelope.offset === 'number' ? envelope.offset : (params.offset ?? 0),
+    has_more: Boolean(envelope.has_more),
+    gateway_online: envelope.gateway_online !== false,
+    error: typeof envelope.error === 'string' ? envelope.error : null,
+  };
+}
+
+export async function getGatewaySession(sessionId: string): Promise<GatewaySessionView> {
+  return normalizeGatewaySession(await apiGet<GatewaySessionView>(gatewaySessionPath(sessionId)));
+}
+
+export interface CreateGatewaySessionBody {
+  title?: string;
+  folder?: string;
+  origin?: string;
+}
+
+export async function createGatewaySession(
+  body: CreateGatewaySessionBody = {},
+): Promise<GatewaySessionView> {
+  return normalizeGatewaySession(
+    await apiPost<GatewaySessionView>('/api/hermes/gateway/sessions', body),
+  );
+}
+
+/** `title` goes to the gateway; `pinned` / `folder` (`""` clears) / `archived` to `session_meta`. */
+export interface UpdateGatewaySessionBody {
+  title?: string;
+  pinned?: boolean;
+  folder?: string;
+  archived?: boolean;
+}
+
+export async function updateGatewaySession(
+  sessionId: string,
+  patch: UpdateGatewaySessionBody,
+): Promise<GatewaySessionView> {
+  return normalizeGatewaySession(
+    await apiPatch<GatewaySessionView>(gatewaySessionPath(sessionId), patch),
+  );
+}
+
+/** Deletes the transcript in the gateway (every source) and the app's metadata. */
+export function deleteGatewaySession(sessionId: string): Promise<{ id: string; deleted: boolean }> {
+  return apiDelete(gatewaySessionPath(sessionId));
+}
+
+/** The latest page (up to 500 rows) of the transcript. */
+export async function listGatewaySessionMessages(sessionId: string): Promise<GatewayMessageRecord[]> {
+  const res = await apiGet<unknown>(`${gatewaySessionPath(sessionId)}/messages`);
+  return unwrapList<GatewayMessageRecord>(res, ['messages']).filter(
+    (m) => m && typeof m === 'object',
+  );
+}
+
+/** Branches the whole transcript (the gateway has no turn index) and ends the source session. */
+export async function forkGatewaySession(
+  sessionId: string,
+  body: { title?: string } = {},
+): Promise<GatewaySessionView> {
+  return normalizeGatewaySession(
+    await apiPost<GatewaySessionView>(`${gatewaySessionPath(sessionId)}/fork`, body),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -265,17 +379,6 @@ export interface DistillToVaultBody {
 /** Writes `Inbox/<date>-<slug>.md`; answers `{ vault_note_path, title, created_at }`. */
 export function distillToVault(body: DistillToVaultBody): Promise<DistillVaultResponseDto> {
   return apiPost<DistillVaultResponseDto>('/api/vault/distill', body);
-}
-
-// ---------------------------------------------------------------------------
-// Agent Knights (profile / Knight selector)
-// ---------------------------------------------------------------------------
-
-export async function listAgentProfiles(): Promise<AgentProfileDto[]> {
-  const res = await apiGet<unknown>('/api/agents');
-  return unwrapList<AgentProfileDto>(res, ['agents']).filter(
-    (a) => a && typeof a === 'object' && typeof a.name === 'string',
-  );
 }
 
 /** Loose record shapes read by the Frieren companion and the Room Monitor. */

@@ -1,45 +1,31 @@
 /**
- * Typed REST client bindings for Module 05 — Agent Studio Isometric Knight Arena (`/agents`):
- * - `/api/agents` CRUD + zone deployment + `/mcp` skill policies (`tools_policy`)
- * - `/api/agents/{id}/triggers` cron & Rust domain event hooks
- * - `/api/agents/{id}/dispatch` live execution & Dry-Run Sandbox (`dry_run: true`)
- * - `/api/agents/queue` Tokio turn-order timeline
- * - `/api/agent-runs` & `/api/agent-runs/{run_id}` Battle Logs & step trace inspector
+ * REST bindings of the Guild (`/agents`, alias `/knights`):
+ * - `/api/agents` CRUD, triggers, promote / demote (champions), `/api/agents/{id}/look` (gallery look)
+ * - `/api/guild/state` (the hall snapshot), `/api/quests` (the quest board), `/api/agents/{id}/quests`
+ * - `/api/agent-runs/{id}/stop|steer|approval|clarify` and the run event stream URL
+ * - `/api/hermes/gateway/sessions/{id}/messages|chat/stream|recruit` and DELETE (visitors)
+ * - `/api/guild/council*` and `/api/mcp/approvals*` (the shrine)
  *
- * Uses `shared/api/http` (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, `unwrapList`) so Vitest spies on
- * `globalThis.fetch(url, init)` work identically to production.
+ * Everything goes through `shared/api/http`, so tests stub `globalThis.fetch(url, init)`.
  */
+import type { AgentTrigger, AgentTriggerType, AgentWithTelemetry } from '@hermes/api-client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, unwrapList } from '../../shared/api/http';
 import type {
-  AgentRun,
-  AgentRunStatus,
-  AgentTrigger,
-  AgentTriggerType,
-  AgentWithTelemetry,
-  ArenaZone,
+  AgentQuest,
+  Council,
+  CouncilDeliverable,
+  EnqueueQuestResponse,
+  GatewayMessage,
+  GuildAgentRun,
+  GuildGender,
+  GuildState,
   KnightArchetype,
-  KnightGridPos,
+  KnightDraft,
+  McpApproval,
   SkillPolicyMode,
-  TurnOrderQueueItem,
-} from '@hermes/api-client';
-import { apiDelete, apiGet, apiPost, apiPut, unwrapList } from '../../shared/api/http';
+} from './guildTypes';
 
-export type {
-  AgentRun,
-  AgentRunStatus,
-  AgentTrigger,
-  AgentTriggerType,
-  AgentWithTelemetry,
-  ArenaZone,
-  KnightArchetype,
-  KnightGridPos,
-  SkillPolicyMode,
-  TurnOrderQueueItem,
-};
-
-export type DomainEventName =
-  | 'YoutubeCrawlerSynced'
-  | 'PortfolioPriceAlert'
-  | 'GoalPaceAtRisk';
+export type { AgentTrigger, AgentTriggerType, AgentWithTelemetry };
 
 export const CANONICAL_ARCHETYPES: readonly KnightArchetype[] = [
   'paladin',
@@ -49,18 +35,7 @@ export const CANONICAL_ARCHETYPES: readonly KnightArchetype[] = [
   'artificer',
 ];
 
-export const CANONICAL_ZONES: readonly ArenaZone[] = [
-  'cron_watchtower',
-  'event_ambush',
-  'mastermind_council',
-  'standby_barracks',
-];
-
-/**
- * Normalizes any raw archetype string (including capitalized or alias strings like
- * `'Ranger'` -> `'vanguard'`, `'Scholar'` -> `'lore_warden'`, `'Lore-Warden'` -> `'lore_warden'`)
- * into a strict lowercase Rust `KnightArchetype` enum variant.
- */
+/** Lower-case `KnightArchetype` from any spelling (`'Lore-Warden'`, `'Ranger'` → `vanguard`, …). */
 export function normalizeKnightArchetype(raw: unknown): KnightArchetype {
   const cleaned = String(raw ?? '')
     .trim()
@@ -68,71 +43,17 @@ export function normalizeKnightArchetype(raw: unknown): KnightArchetype {
     .replace(/[-\s]+/g, '_');
   if (cleaned === 'ranger') return 'vanguard';
   if (cleaned === 'scholar' || cleaned === 'lorewarden') return 'lore_warden';
-  if ((CANONICAL_ARCHETYPES as readonly string[]).includes(cleaned)) {
-    return cleaned as KnightArchetype;
-  }
+  if ((CANONICAL_ARCHETYPES as readonly string[]).includes(cleaned)) return cleaned as KnightArchetype;
   return 'paladin';
 }
 
-/**
- * Normalizes any raw zone identifier or legacy alias into a strict Rust `ArenaZone` variant.
- */
-export function normalizeArenaZone(raw: unknown): ArenaZone {
-  const cleaned = String(raw ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[-\s]+/g, '_');
-  if (
-    cleaned === 'cron_watchtower' ||
-    cleaned === 'watchtower' ||
-    cleaned === 'frontline'
-  ) {
-    return 'cron_watchtower';
-  }
-  if (
-    cleaned === 'event_ambush' ||
-    cleaned === 'ambush' ||
-    cleaned === 'scriptorium'
-  ) {
-    return 'event_ambush';
-  }
-  if (
-    cleaned === 'mastermind_council' ||
-    cleaned === 'council' ||
-    cleaned === 'command_citadel' ||
-    cleaned === 'citadel'
-  ) {
-    return 'mastermind_council';
-  }
-  if (
-    cleaned === 'standby_barracks' ||
-    cleaned === 'barracks' ||
-    cleaned === 'standby'
-  ) {
-    return 'standby_barracks';
-  }
-  return 'cron_watchtower';
+export function normalizeGender(raw: unknown): GuildGender {
+  return String(raw ?? '').toLowerCase() === 'female' ? 'female' : 'male';
 }
 
-/**
- * Normalizes a skill slot policy mode (`READ`, `APPROVE` / `REQUIRE_APPROVAL`, `AUTO` / `IMMEDIATE_UNDO`, or `NONE`).
- */
-export type UiSkillPolicyMode = SkillPolicyMode | 'NONE';
+const enc = encodeURIComponent;
 
-export function normalizeSkillPolicyMode(raw: unknown): UiSkillPolicyMode {
-  const upper = String(raw ?? '')
-    .trim()
-    .toUpperCase();
-  if (upper === 'READ') return 'READ';
-  if (upper === 'APPROVE' || upper === 'REQUIRE_APPROVAL') return 'APPROVE';
-  if (upper === 'AUTO' || upper === 'IMMEDIATE_UNDO') return 'AUTO';
-  return 'NONE';
-}
-
-function withQuery(
-  path: string,
-  params: Record<string, string | number | boolean | null | undefined>,
-): string {
+function withQuery(path: string, params: Record<string, string | number | boolean | null | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue;
@@ -142,142 +63,92 @@ function withQuery(
   return qs ? `${path}?${qs}` : path;
 }
 
-function unwrapAgent(raw: any): AgentWithTelemetry {
-  const obj = raw && typeof raw === 'object' && raw.agent && !raw.id ? raw.agent : raw?.data && !raw.id ? raw.data : raw;
-  return obj as AgentWithTelemetry;
+function unwrapObject<T>(raw: any, keys: string[]): T {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const key of keys) {
+      if (raw[key] && typeof raw[key] === 'object' && !raw.id) return raw[key] as T;
+    }
+  }
+  return raw as T;
 }
 
-export async function listAgents(): Promise<AgentWithTelemetry[]> {
+// ---------------------------------------------------------------------------
+// Agents (knights)
+// ---------------------------------------------------------------------------
+
+/** An agent row with the guild fields the generated client does not know yet. */
+export type GuildAgent = AgentWithTelemetry & {
+  gender?: GuildGender | null;
+  is_champion?: boolean;
+  briefing?: string | null;
+  portrait_asset_id?: string | null;
+  sprite_asset_id?: string | null;
+};
+
+export async function listAgents(): Promise<GuildAgent[]> {
   const res = await apiGet<unknown>('/api/agents');
-  return unwrapList<AgentWithTelemetry>(res, ['agents']).filter(
-    (a) => a && typeof a === 'object' && typeof a.name === 'string',
-  );
+  return unwrapList<GuildAgent>(res, ['agents']).filter((a) => a && typeof a.name === 'string');
 }
 
-export async function getAgent(idOrSlug: string): Promise<AgentWithTelemetry> {
-  const res = await apiGet<unknown>(`/api/agents/${encodeURIComponent(idOrSlug)}`);
-  return unwrapAgent(res);
+export async function getAgent(idOrSlug: string): Promise<GuildAgent> {
+  return unwrapObject<GuildAgent>(await apiGet<unknown>(`/api/agents/${enc(idOrSlug)}`), ['agent', 'data']);
 }
 
-export interface CreateAgentPayload {
+export interface KnightPayload {
   slug?: string;
   name: string;
-  knight_archetype: KnightArchetype | string;
-  crest_color?: string;
-  sprite_sheet_id?: string;
-  zone?: ArenaZone;
-  grid_pos?: { x: number; y: number; zone?: ArenaZone };
-  hermes_profile?: string | null;
+  knight_archetype: KnightArchetype;
+  gender: GuildGender;
+  crest_color: string;
   system_prompt: string;
+  briefing?: string | null;
   model_config?: Record<string, unknown>;
   tools_policy?: Record<string, SkillPolicyMode>;
   monthly_budget_cents?: number;
-  is_mastermind_member?: boolean;
   enabled?: boolean;
-  is_paused?: boolean;
 }
 
-/**
- * Creates a new Knight via `POST /api/agents`.
- * Enforces W1: always sends BOTH top-level `zone` and `grid_pos: { x, y, zone }`,
- * and sends lowercase `knight_archetype`.
- */
-export async function createAgent(body: CreateAgentPayload): Promise<AgentWithTelemetry> {
-  const archetype = normalizeKnightArchetype(body.knight_archetype);
-  const targetZone = normalizeArenaZone(body.zone ?? body.grid_pos?.zone ?? 'cron_watchtower');
-  const x = Number.isFinite(body.grid_pos?.x) ? Math.max(0, Math.round(Number(body.grid_pos?.x))) : 0;
-  const y = Number.isFinite(body.grid_pos?.y) ? Math.max(0, Math.round(Number(body.grid_pos?.y))) : 0;
-  const isStandby = targetZone === 'standby_barracks';
-  const enabled = body.enabled !== undefined ? body.enabled : !isStandby;
-
+export async function createAgent(body: KnightPayload): Promise<GuildAgent> {
   const payload: Record<string, unknown> = {
-    ...(body.slug ? { slug: body.slug.trim() } : {}),
+    ...body,
     name: body.name.trim(),
-    knight_archetype: archetype,
-    crest_color: body.crest_color || '#F87C18',
-    ...(body.sprite_sheet_id ? { sprite_sheet_id: body.sprite_sheet_id } : {}),
-    zone: targetZone,
-    grid_pos: { x, y, zone: targetZone },
-    ...(body.hermes_profile !== undefined ? { hermes_profile: body.hermes_profile } : {}),
-    system_prompt: body.system_prompt,
-    ...(body.model_config ? { model_config: body.model_config } : {}),
-    ...(body.tools_policy ? { tools_policy: body.tools_policy } : {}),
-    monthly_budget_cents:
-      body.monthly_budget_cents !== undefined ? Math.round(body.monthly_budget_cents) : 500,
-    is_mastermind_member:
-      body.is_mastermind_member !== undefined
-        ? body.is_mastermind_member
-        : targetZone === 'mastermind_council',
-    enabled,
-    is_paused: body.is_paused !== undefined ? body.is_paused : !enabled || isStandby,
+    ...(body.slug ? { slug: body.slug.trim() } : {}),
+    knight_archetype: normalizeKnightArchetype(body.knight_archetype),
+    // Legacy arena position the API still requires. `standby_barracks` would mean "paused"
+    // (is_paused), so a freshly forged knight takes the active default.
+    grid_pos: { x: 0, y: 0, zone: 'cron_watchtower' },
   };
-
-  const res = await apiPost<unknown>('/api/agents', payload);
-  return unwrapAgent(res);
+  if (!payload.tools_policy) delete payload.tools_policy;
+  if (payload.briefing === undefined) delete payload.briefing;
+  return unwrapObject<GuildAgent>(await apiPost<unknown>('/api/agents', payload), ['agent', 'data']);
 }
 
-export interface UpdateAgentPayload {
-  name?: string;
-  knight_archetype?: KnightArchetype | string;
-  crest_color?: string;
-  sprite_sheet_id?: string;
-  zone?: ArenaZone;
-  grid_pos?: { x: number; y: number; zone?: ArenaZone };
-  hermes_profile?: string | null;
-  system_prompt?: string;
-  model_config?: Record<string, unknown>;
-  tools_policy?: Record<string, SkillPolicyMode>;
-  monthly_budget_cents?: number;
-  is_mastermind_member?: boolean;
-  enabled?: boolean;
-  is_paused?: boolean;
-}
+export type KnightPatch = Partial<Omit<KnightPayload, 'slug'>> & { is_paused?: boolean };
 
-/**
- * Updates a Knight via `PUT /api/agents/{id}`.
- * Enforces W1 & W2: whenever `zone` or `grid_pos` is provided, sends BOTH top-level `zone`
- * and `grid_pos: { x, y, zone }`.
- */
-export async function updateAgent(
-  idOrSlug: string,
-  patch: UpdateAgentPayload,
-): Promise<AgentWithTelemetry> {
-  const payload: Record<string, unknown> = {};
-
+export async function updateAgent(idOrSlug: string, patch: KnightPatch): Promise<GuildAgent> {
+  const payload: Record<string, unknown> = { ...patch };
   if (patch.name !== undefined) payload.name = patch.name.trim();
-  if (patch.knight_archetype !== undefined) {
-    payload.knight_archetype = normalizeKnightArchetype(patch.knight_archetype);
-  }
-  if (patch.crest_color !== undefined) payload.crest_color = patch.crest_color;
-  if (patch.sprite_sheet_id !== undefined) payload.sprite_sheet_id = patch.sprite_sheet_id;
-  if (patch.hermes_profile !== undefined) payload.hermes_profile = patch.hermes_profile;
-  if (patch.system_prompt !== undefined) payload.system_prompt = patch.system_prompt;
-  if (patch.model_config !== undefined) payload.model_config = patch.model_config;
-  if (patch.tools_policy !== undefined) payload.tools_policy = patch.tools_policy;
-  if (patch.monthly_budget_cents !== undefined) {
-    payload.monthly_budget_cents = Math.round(patch.monthly_budget_cents);
-  }
-  if (patch.is_mastermind_member !== undefined) {
-    payload.is_mastermind_member = patch.is_mastermind_member;
-  }
-
-  if (patch.zone !== undefined || patch.grid_pos !== undefined) {
-    const targetZone = normalizeArenaZone(patch.zone ?? patch.grid_pos?.zone ?? 'cron_watchtower');
-    const x = Number.isFinite(patch.grid_pos?.x) ? Math.max(0, Math.round(Number(patch.grid_pos?.x))) : 0;
-    const y = Number.isFinite(patch.grid_pos?.y) ? Math.max(0, Math.round(Number(patch.grid_pos?.y))) : 0;
-    payload.zone = targetZone;
-    payload.grid_pos = { x, y, zone: targetZone };
-  }
-
-  if (patch.enabled !== undefined) payload.enabled = patch.enabled;
-  if (patch.is_paused !== undefined) payload.is_paused = patch.is_paused;
-
-  const res = await apiPut<unknown>(`/api/agents/${encodeURIComponent(idOrSlug)}`, payload);
-  return unwrapAgent(res);
+  if (patch.knight_archetype !== undefined) payload.knight_archetype = normalizeKnightArchetype(patch.knight_archetype);
+  return unwrapObject<GuildAgent>(await apiPut<unknown>(`/api/agents/${enc(idOrSlug)}`, payload), ['agent', 'data']);
 }
 
-export function deleteAgent(idOrSlug: string): Promise<{ id: string; deleted: boolean }> {
-  return apiDelete(`/api/agents/${encodeURIComponent(idOrSlug)}`);
+export function deleteAgent(idOrSlug: string): Promise<unknown> {
+  return apiDelete(`/api/agents/${enc(idOrSlug)}`);
+}
+
+/** Champion provisioning: the app writes the knight's own Hermes profile and MCP identity. */
+export function promoteAgent(id: string): Promise<GuildAgent> {
+  return apiPost<GuildAgent>(`/api/agents/${enc(id)}/promote`, {});
+}
+
+/** Back to a default knight: the profile folder is archived, never deleted. */
+export function demoteAgent(id: string): Promise<GuildAgent> {
+  return apiPost<GuildAgent>(`/api/agents/${enc(id)}/demote`, {});
+}
+
+/** Dresses a knight in an approved gallery look (its sprite + portrait); `null`: back to the placeholder. */
+export function assignKnightLook(id: string, assetId: string | null): Promise<unknown> {
+  return apiPost(`/api/agents/${enc(id)}/look`, { asset_id: assetId });
 }
 
 // ---------------------------------------------------------------------------
@@ -286,111 +157,179 @@ export function deleteAgent(idOrSlug: string): Promise<{ id: string; deleted: bo
 
 export interface CreateAgentTriggerPayload {
   type: AgentTriggerType;
-  config_json: {
-    cron?: string;
-    event?: DomainEventName | string;
-    description?: string;
-    webhook_secret?: string;
-  };
+  config_json: { cron?: string; event?: string; description?: string; webhook_secret?: string };
   enabled?: boolean;
 }
 
 export async function listAgentTriggers(idOrSlug: string): Promise<AgentTrigger[]> {
-  const res = await apiGet<unknown>(`/api/agents/${encodeURIComponent(idOrSlug)}/triggers`);
-  if (
-    Array.isArray(res) ||
-    (res !== null &&
-      typeof res === 'object' &&
-      ('items' in res || 'triggers' in res || 'data' in res))
-  ) {
-    return unwrapList<AgentTrigger>(res, ['triggers']);
-  }
-  throw new Error('Unexpected trigger list payload');
+  return unwrapList<AgentTrigger>(await apiGet<unknown>(`/api/agents/${enc(idOrSlug)}/triggers`), ['triggers']);
 }
 
-export async function createAgentTrigger(
-  idOrSlug: string,
-  body: CreateAgentTriggerPayload,
-): Promise<AgentTrigger> {
-  const payload: Record<string, unknown> = {
-    type: body.type,
-    config_json: body.config_json,
-    enabled: body.enabled ?? true,
-  };
-  return apiPost<AgentTrigger>(`/api/agents/${encodeURIComponent(idOrSlug)}/triggers`, payload);
+export function createAgentTrigger(idOrSlug: string, body: CreateAgentTriggerPayload): Promise<AgentTrigger> {
+  return apiPost<AgentTrigger>(`/api/agents/${enc(idOrSlug)}/triggers`, { ...body, enabled: body.enabled ?? true });
 }
 
-export function deleteAgentTrigger(
-  idOrSlug: string,
-  triggerId: string,
-): Promise<{ id: string; deleted: boolean }> {
-  return apiDelete(
-    `/api/agents/${encodeURIComponent(idOrSlug)}/triggers/${encodeURIComponent(triggerId)}`,
-  );
+export function deleteAgentTrigger(idOrSlug: string, triggerId: string): Promise<unknown> {
+  return apiDelete(`/api/agents/${enc(idOrSlug)}/triggers/${enc(triggerId)}`);
 }
 
 // ---------------------------------------------------------------------------
-// Turn-Order Queue, Dispatch & Battle Logs (`/api/agents/queue`, `/api/agent-runs`)
+// Guild state, quest board, runs
 // ---------------------------------------------------------------------------
 
-export async function getAgentTurnQueue(limit = 20): Promise<TurnOrderQueueItem[]> {
-  const res = await apiGet<unknown>(withQuery('/api/agents/queue', { limit }));
-  return unwrapList<TurnOrderQueueItem>(res, ['queue', 'items', 'triggers']);
-}
-
-export interface DispatchAgentPayload {
-  dry_run?: boolean;
-  sample_input?: string;
-  input?: string;
-  trigger_id?: string;
-  tool_call?: {
-    name: string;
-    arguments?: Record<string, unknown>;
+export async function getGuildState(): Promise<GuildState> {
+  const raw = (await apiGet<Partial<GuildState> | null>('/api/guild/state')) ?? {};
+  return {
+    knights: Array.isArray(raw.knights) ? raw.knights : [],
+    queue: Array.isArray(raw.queue) ? raw.queue : [],
+    visitors: Array.isArray(raw.visitors) ? raw.visitors : [],
+    capacity: raw.capacity ?? { active: 0 },
+    policy: raw.policy && typeof raw.policy === 'object' ? raw.policy : {},
+    gateway_online: raw.gateway_online !== false,
+    generated_at: raw.generated_at ?? new Date().toISOString(),
   };
-  estimated_cost_cents?: number;
 }
 
-export async function dispatchAgent(
-  idOrSlug: string,
-  body: DispatchAgentPayload = {},
-): Promise<AgentRun> {
-  const promptText = (body.sample_input ?? body.input ?? '').trim();
-  const payload: Record<string, unknown> = {
-    dry_run: Boolean(body.dry_run),
-    ...(promptText ? { sample_input: promptText, input: promptText } : {}),
-    ...(body.trigger_id ? { trigger_id: body.trigger_id } : {}),
-    ...(body.tool_call ? { tool_call: body.tool_call } : {}),
-    ...(body.estimated_cost_cents !== undefined
-      ? { estimated_cost_cents: body.estimated_cost_cents }
-      : {}),
-  };
-  const res = await apiPost<any>(
-    `/api/agents/${encodeURIComponent(idOrSlug)}/dispatch`,
-    payload,
-  );
-  return (res && typeof res === 'object' && res.run && !res.id ? res.run : res) as AgentRun;
+export function enqueueQuest(agentId: string, body: { input: string; session_id?: string | null; title?: string }): Promise<EnqueueQuestResponse> {
+  return apiPost<EnqueueQuestResponse>(`/api/agents/${enc(agentId)}/quests`, body);
 }
 
-export interface ListAgentRunsParams {
-  agent_id?: string;
-  status?: AgentRunStatus;
-  is_dry_run?: boolean;
-  limit?: number;
+/**
+ * Moves a queued quest just before another one (`null`: to the end). The server resolves it against
+ * the current queue, so a board drawn from an older snapshot can't land it at the wrong index.
+ */
+export function moveQuest(questId: string, beforeQuestId: string | null): Promise<AgentQuest> {
+  return apiPatch<AgentQuest>(`/api/quests/${enc(questId)}`, { before_quest_id: beforeQuestId });
 }
 
-export async function listAgentRuns(params: ListAgentRunsParams = {}): Promise<AgentRun[]> {
+export function cancelQuest(questId: string): Promise<AgentQuest> {
+  return apiPatch<AgentQuest>(`/api/quests/${enc(questId)}`, { status: 'cancelled' });
+}
+
+export async function listAgentRuns(agentId: string, limit = 8): Promise<GuildAgentRun[]> {
+  const res = await apiGet<unknown>(withQuery('/api/agent-runs', { agent_id: agentId, limit }));
+  return unwrapList<GuildAgentRun>(res, ['agent_runs', 'runs']);
+}
+
+export function stopRun(runId: string): Promise<unknown> {
+  return apiPost(`/api/agent-runs/${enc(runId)}/stop`, {});
+}
+
+export function steerRun(runId: string, message: string): Promise<unknown> {
+  return apiPost(`/api/agent-runs/${enc(runId)}/steer`, { message });
+}
+
+export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny';
+
+export function answerRunApproval(runId: string, choice: ApprovalChoice): Promise<unknown> {
+  return apiPost(`/api/agent-runs/${enc(runId)}/approval`, { choice });
+}
+
+export function answerRunClarify(runId: string, answer: string): Promise<unknown> {
+  return apiPost(`/api/agent-runs/${enc(runId)}/clarify`, { answer });
+}
+
+export function runStreamUrl(runId: string): string {
+  return `/api/agent-runs/${enc(runId)}/stream`;
+}
+
+// ---------------------------------------------------------------------------
+// App MCP approvals (shrine items from the shared identity or a champion token)
+// ---------------------------------------------------------------------------
+
+export async function listPendingMcpApprovals(): Promise<McpApproval[]> {
+  const res = await apiGet<unknown>('/api/mcp/approvals?status=pending');
+  return unwrapList<McpApproval>(res, ['approvals']).filter((a) => a && a.status === 'pending');
+}
+
+export function approveMcpApproval(id: string): Promise<unknown> {
+  return apiPost(`/api/mcp/approvals/${enc(id)}/approve`, {});
+}
+
+export function rejectMcpApproval(id: string): Promise<unknown> {
+  return apiPost(`/api/mcp/approvals/${enc(id)}/reject`, {});
+}
+
+// ---------------------------------------------------------------------------
+// Visitors (gateway sessions no knight owns)
+// ---------------------------------------------------------------------------
+
+export async function getSessionMessages(sessionId: string, limit = 60): Promise<GatewayMessage[]> {
   const res = await apiGet<unknown>(
-    withQuery('/api/agent-runs', {
-      agent_id: params.agent_id,
-      status: params.status,
-      is_dry_run: params.is_dry_run,
-      limit: params.limit ?? 50,
-    }),
+    withQuery(`/api/hermes/gateway/sessions/${enc(sessionId)}/messages`, { limit, order: 'latest' }),
   );
-  return unwrapList<AgentRun>(res, ['agent_runs', 'runs']);
+  const list = unwrapList<GatewayMessage>(res, ['data', 'messages']);
+  // `order=latest` pages from the newest message; show them oldest first.
+  const sorted = [...list];
+  const stamp = (m: GatewayMessage) => Date.parse(String(m.created_at ?? m.timestamp ?? '')) || 0;
+  if (sorted.length > 1 && stamp(sorted[0]!) > stamp(sorted[sorted.length - 1]!)) sorted.reverse();
+  return sorted;
 }
 
-export async function getAgentRun(runId: string): Promise<AgentRun> {
-  const res = await apiGet<any>(`/api/agent-runs/${encodeURIComponent(runId)}`);
-  return (res && typeof res === 'object' && res.run && !res.id ? res.run : res) as AgentRun;
+export function endSession(sessionId: string): Promise<unknown> {
+  return apiDelete(`/api/hermes/gateway/sessions/${enc(sessionId)}`);
+}
+
+export function sessionChatStreamUrl(sessionId: string): string {
+  return `/api/hermes/gateway/sessions/${enc(sessionId)}/chat/stream`;
+}
+
+export async function recruitAsNewKnight(sessionId: string): Promise<KnightDraft> {
+  const res = await apiPost<any>(`/api/hermes/gateway/sessions/${enc(sessionId)}/recruit`, { mode: 'new_knight' });
+  return unwrapObject<KnightDraft>(res, ['draft', 'knight', 'data']);
+}
+
+export function handSessionToKnight(sessionId: string, agentId: string): Promise<EnqueueQuestResponse> {
+  return apiPost<EnqueueQuestResponse>(`/api/hermes/gateway/sessions/${enc(sessionId)}/recruit`, {
+    mode: 'hand_to',
+    agent_id: agentId,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Council
+// ---------------------------------------------------------------------------
+
+function normalizeCouncil(raw: any, fallback?: Partial<Council>): Council {
+  const c = unwrapObject<any>(raw, ['council', 'data']) ?? {};
+  return {
+    id: String(c.id ?? c.council_id ?? fallback?.id ?? ''),
+    topic: String(c.topic ?? fallback?.topic ?? ''),
+    agent_ids: Array.isArray(c.agent_ids) ? c.agent_ids.map(String) : (fallback?.agent_ids ?? []),
+    status: String(c.status ?? fallback?.status ?? 'running'),
+    // The backend calls it rounds_planned (CouncilDetail flattens Council).
+    rounds:
+      typeof c.rounds === 'number'
+        ? c.rounds
+        : typeof c.rounds_planned === 'number'
+          ? c.rounds_planned
+          : (fallback?.rounds ?? null),
+    turns: Array.isArray(c.turns) ? c.turns : [],
+    deliverables: Array.isArray(c.deliverables) ? c.deliverables : null,
+    minutes_path: c.minutes_path ?? null,
+  };
+}
+
+export async function startCouncil(body: { agent_ids: string[]; topic: string; rounds?: number }): Promise<Council> {
+  return normalizeCouncil(await apiPost<unknown>('/api/guild/council', body), { ...body, status: 'running' });
+}
+
+export async function getCouncil(id: string): Promise<Council> {
+  return normalizeCouncil(await apiGet<unknown>(`/api/guild/council/${enc(id)}`), { id });
+}
+
+export async function councilAnotherRound(id: string): Promise<Council> {
+  return normalizeCouncil(await apiPost<unknown>(`/api/guild/council/${enc(id)}/round`, {}), { id });
+}
+
+/** Asks for the deliverables (a cheap gateway chat call). */
+export async function concludeCouncil(id: string): Promise<CouncilDeliverable[]> {
+  const res = await apiPost<any>(`/api/guild/council/${enc(id)}/conclude`, {});
+  if (Array.isArray(res)) return res as CouncilDeliverable[];
+  if (Array.isArray(res?.deliverables)) return res.deliverables as CouncilDeliverable[];
+  return unwrapList<CouncilDeliverable>(res?.council ?? res, ['deliverables']);
+}
+
+export function approveCouncil(id: string, deliverables: CouncilDeliverable[]): Promise<unknown> {
+  return apiPost(`/api/guild/council/${enc(id)}/approve`, { deliverables });
 }

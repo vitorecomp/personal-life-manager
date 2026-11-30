@@ -90,7 +90,7 @@ describe('Personal Life Manager Web SPA — Sub-Milestone M4A (F23, F24, F27)', 
       { label: 'goals', testId: 'goals-page' },
       { label: 'courses', testId: 'courses-page' },
       { label: 'finance', testId: 'finance-page' },
-      { label: 'knights', testId: 'knights-page' },
+      { label: 'guild', testId: 'knights-page' },
       { label: 'hermes', testId: 'hermes-page' },
     ];
 

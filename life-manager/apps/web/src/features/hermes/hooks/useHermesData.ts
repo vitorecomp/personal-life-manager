@@ -1,52 +1,107 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { usePrivacyMask } from '@hermes/ui';
 import {
-  createHermesSession,
+  createGatewaySession,
   describeApiError,
+  getGatewaySession,
   getHermesGatewayHealth,
   getHermesSession,
   getVaultNote,
-  listAgentProfiles,
+  listGatewaySessionMessages,
+  listGatewaySessions,
   listHermesSessions,
   listMcpApprovals,
   listMcpUndoActions,
   listVaultNotes,
   type DistillVaultResponseDto,
+  type GatewaySessionView,
   type McpUndoActionDto,
   type PendingMcpApprovalDto,
 } from '../api';
-import { newHermesSessionKey, parseComposerDraft, readSessionMessages } from '../hermesModel';
-import { readSessionParamFromUrl, syncSessionParamToUrl } from '../sessionUrl';
-import { useAppStore } from '../../../shared/store/appStore';
-import { useHermesChat } from './useHermesChat';
+import {
+  filterableSources,
+  gatewayViewsToHermesViews,
+  matchesGatewaySearch,
+  readGatewayMessages,
+  sortLegacySessions,
+  turnToolCalls,
+} from '../gatewayModel';
+import { parseComposerDraft, readSessionMessages } from '../hermesModel';
+import { readSelectionParams, syncSelectionToUrl, type HermesSelection } from '../sessionUrl';
+import { gatewayMessagesKey, gatewaySessionKey, useGatewayChat } from './useGatewayChat';
+
+const GATEWAY_PAGE_SIZE = 100;
+/** "ACTIVE" filter window. */
+export const ACTIVE_WINDOW_MINUTES = 60;
+
+function selectionFromParams(): { selection: HermesSelection | null; verify: string | null } {
+  const params = readSelectionParams();
+  if (params.legacy) return { selection: { kind: 'legacy', id: params.legacy }, verify: null };
+  if (params.session) return { selection: { kind: 'gateway', id: params.session }, verify: params.session };
+  return { selection: null, verify: null };
+}
+
+function isUndoLive(u: McpUndoActionDto, nowMs: number): boolean {
+  if (u.undone_at) return false;
+  const exp = u.expires_at ? Date.parse(u.expires_at) : Number.NaN;
+  return Number.isNaN(exp) || exp > nowMs;
+}
 
 /**
- * State, queries and derived data of the Hermes workspace (`/hermes`): workspace / inspector /
- * MCP-card UI state, the `?session=` deep link, session + gateway + agents + MCP + Vault queries,
- * the live chat turn, merged undo/approval entries and the Cmd+Shift+O new-session shortcut.
+ * State, queries and derived data of the Hermes workspace (`/hermes`): the selection (a gateway
+ * session, a read-only legacy session, or a fresh chat), the deep link, the gateway session list
+ * (source / active / archived filters, client-side search), the legacy archive, the transcript,
+ * the live streaming turn, MCP approvals / undo, the Vault inspector and Cmd+Shift+O.
  */
 export function useHermesData() {
   const queryClient = useQueryClient();
-  const activeSessionKey = useAppStore((s) => s.activeSessionKey);
-  const setActiveSessionKey = useAppStore((s) => s.setActiveSessionKey);
+  const { isMasked } = usePrivacyMask();
 
-  // Local workspace UI states
+  // Selection & deep link -----------------------------------------------------
+  const [initial] = useState(selectionFromParams);
+  const [selection, setSelection] = useState<HermesSelection | null>(initial.selection);
+  /** A `?session=` id to confirm with the gateway; unknown ids are retried as legacy keys. */
+  const [verifyId, setVerifyId] = useState<string | null>(initial.verify);
+
+  const select = useCallback((next: HermesSelection | null) => {
+    setSelection(next);
+    setVerifyId(null);
+    syncSelectionToUrl(next);
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = selectionFromParams();
+      setSelection(next.selection);
+      setVerifyId(next.verify);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // Rail UI state ---------------------------------------------------------------
   const [searchQuery, setSearchQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
+  const [activeOnly, setActiveOnly] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const [selectedProfileSlug, setSelectedProfileSlug] = useState('default');
-  const [selectedModel, setSelectedModel] = useState('hermes-3-llama-3.1-70b');
+  const [legacyOpen, setLegacyOpen] = useState(false);
+  const [railError, setRailError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  // Workspace UI state ------------------------------------------------------------
   const [draft, setDraft] = useState('');
-  const [highLevelOverrides, setHighLevelOverrides] = useState<Record<string, boolean>>({});
+  const [orbOn, setOrbOn] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
 
-  // Inspector states
+  // Inspector state
   const [vaultQuery, setVaultQuery] = useState('');
   const [selectedNotePath, setSelectedNotePath] = useState<string | null>(null);
   const [distillPending, setDistillPending] = useState(false);
   const [distillError, setDistillError] = useState<string | null>(null);
   const [lastDistilled, setLastDistilled] = useState<DistillVaultResponseDto | null>(null);
 
-  // Undo & Approval per-item states
+  // Undo & approval per-item state
   const [busyUndoId, setBusyUndoId] = useState<string | null>(null);
   const [localUndoneIds, setLocalUndoneIds] = useState<Record<string, boolean>>({});
   const [undoErrors, setUndoErrors] = useState<Record<string, string>>({});
@@ -57,32 +112,59 @@ export function useHermesData() {
   >({});
   const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({});
 
-  // Read `?session=<key>` on mount and popstate (F25-R03, F25-R18)
-  useEffect(() => {
-    const initialParam = readSessionParamFromUrl();
-    if (initialParam && initialParam !== useAppStore.getState().activeSessionKey) {
-      setActiveSessionKey(initialParam);
-    }
-    const handlePopState = () => {
-      const nextParam = readSessionParamFromUrl();
-      if (nextParam && nextParam !== useAppStore.getState().activeSessionKey) {
-        setActiveSessionKey(nextParam);
-      }
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [setActiveSessionKey]);
+  // Gateway session list ----------------------------------------------------------
+  const gatewayList = useInfiniteQuery({
+    queryKey: ['hermes-gateway-sessions', { source: sourceFilter, activeOnly, showArchived }],
+    queryFn: ({ pageParam }) =>
+      listGatewaySessions({
+        source: sourceFilter,
+        activeMinutes: activeOnly ? ACTIVE_WINDOW_MINUTES : null,
+        includeArchived: showArchived,
+        limit: GATEWAY_PAGE_SIZE,
+        offset: pageParam,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.has_more ? last.offset + last.limit : undefined),
+  });
 
-  const selectSession = useCallback(
-    (nextKey: string) => {
-      setActiveSessionKey(nextKey);
-      syncSessionParamToUrl(nextKey);
-    },
-    [setActiveSessionKey],
+  const gatewaySessions = useMemo<GatewaySessionView[]>(() => {
+    const seen = new Set<string>();
+    const out: GatewaySessionView[] = [];
+    for (const page of gatewayList.data?.pages ?? []) {
+      for (const s of page.data) {
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        out.push(s);
+      }
+    }
+    return out;
+  }, [gatewayList.data]);
+
+  const firstPage = gatewayList.data?.pages[0];
+  const gatewayListOnline = firstPage ? firstPage.gateway_online : null;
+  const gatewayListError = gatewayList.error
+    ? describeApiError(gatewayList.error, 'Gateway sessions unavailable')
+    : firstPage && !firstPage.gateway_online
+      ? firstPage.error || 'Hermes gateway unreachable'
+      : null;
+
+  // Sources seen across every filter, so the chips don't shrink to the selected one.
+  const [seenSources, setSeenSources] = useState<string[]>([]);
+  useEffect(() => {
+    const fresh = gatewaySessions
+      .map((s) => (s.source ?? '').trim())
+      .filter((s) => s && !seenSources.includes(s));
+    if (fresh.length > 0) setSeenSources((prev) => [...new Set([...prev, ...fresh])]);
+  }, [gatewaySessions, seenSources]);
+  const sources = useMemo(() => filterableSources(seenSources), [seenSources]);
+
+  const visibleGatewaySessions = useMemo(
+    () => gatewaySessions.filter((s) => matchesGatewaySearch(s, searchQuery)),
+    [gatewaySessions, searchQuery],
   );
 
-  // Queries
-  const { data: sessions = [] } = useQuery({
+  // Legacy archive (read-only) ------------------------------------------------------
+  const { data: legacySessionsRaw = [] } = useQuery({
     queryKey: ['hermes-sessions', { q: searchQuery.trim(), archived: showArchived }],
     queryFn: async () => {
       try {
@@ -95,65 +177,164 @@ export function useHermesData() {
       }
     },
   });
+  const legacySessions = useMemo(() => sortLegacySessions(legacySessionsRaw), [legacySessionsRaw]);
 
-  const { data: sessionDetail } = useQuery({
-    queryKey: ['hermes-session', activeSessionKey],
-    queryFn: async () => {
-      try {
-        return await getHermesSession(activeSessionKey);
-      } catch {
-        return null;
-      }
-    },
-    enabled: Boolean(activeSessionKey),
-  });
-
+  // Health ---------------------------------------------------------------------------
   const { data: gatewayHealth } = useQuery({
     queryKey: ['hermes-health'],
     queryFn: async () => {
       try {
         return await getHermesGatewayHealth();
       } catch {
-        return { status: 'degraded', hermes_gateway: 'offline_mock' as const };
+        return { status: 'degraded', hermes_gateway: 'offline' };
       }
     },
   });
+  const gatewayMode =
+    gatewayListOnline === false
+      ? 'offline'
+      : gatewayListOnline === true || gatewayHealth?.hermes_gateway === 'online'
+        ? 'online'
+        : (gatewayHealth?.hermes_gateway ?? 'unknown');
+  const isGatewayOnline = gatewayMode === 'online';
 
-  const { data: agents = [] } = useQuery({
-    queryKey: ['agents'],
+  // Active gateway session ---------------------------------------------------------------
+  const activeGatewayId = selection?.kind === 'gateway' ? selection.id : null;
+  const activeLegacyKey = selection?.kind === 'legacy' ? selection.id : null;
+
+  const gatewayDetail = useQuery({
+    queryKey: gatewaySessionKey(activeGatewayId ?? ''),
+    queryFn: () => getGatewaySession(activeGatewayId!),
+    enabled: Boolean(activeGatewayId),
+    retry: false,
+  });
+
+  const gatewayMessagesQuery = useQuery({
+    queryKey: gatewayMessagesKey(activeGatewayId ?? ''),
+    queryFn: () => listGatewaySessionMessages(activeGatewayId!),
+    enabled: Boolean(activeGatewayId),
+    retry: false,
+  });
+
+  // A `?session=` the gateway can't open (unknown id, or gateway down): an old link to a legacy
+  // session when the archive has that key; otherwise the gateway error stays on screen.
+  useEffect(() => {
+    if (!verifyId || verifyId !== activeGatewayId) return;
+    if (gatewayDetail.isSuccess) {
+      setVerifyId(null);
+      return;
+    }
+    if (!gatewayDetail.isError) return;
+    let cancelled = false;
+    void getHermesSession(verifyId)
+      .then((legacy) => {
+        if (cancelled) return;
+        if (legacy) select({ kind: 'legacy', id: verifyId });
+        else setVerifyId(null);
+      })
+      .catch(() => {
+        if (!cancelled) setVerifyId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [verifyId, activeGatewayId, gatewayDetail.isSuccess, gatewayDetail.isError, select]);
+
+  const activeGatewaySession = useMemo<GatewaySessionView | null>(
+    () =>
+      activeGatewayId
+        ? gatewayDetail.data ?? gatewaySessions.find((s) => s.id === activeGatewayId) ?? null
+        : null,
+    [activeGatewayId, gatewayDetail.data, gatewaySessions],
+  );
+
+  const gatewaySessionError =
+    activeGatewayId && !verifyId && (gatewayDetail.error || gatewayMessagesQuery.error)
+      ? describeApiError(gatewayMessagesQuery.error ?? gatewayDetail.error, 'Session unavailable')
+      : null;
+
+  // Active legacy session -----------------------------------------------------------------------
+  const { data: legacyDetail } = useQuery({
+    queryKey: ['hermes-session', activeLegacyKey],
     queryFn: async () => {
       try {
-        return await listAgentProfiles();
+        return await getHermesSession(activeLegacyKey!);
       } catch {
-        return [];
+        return null;
       }
     },
+    enabled: Boolean(activeLegacyKey),
   });
+  const activeLegacySession = activeLegacyKey
+    ? legacyDetail ?? legacySessions.find((s) => s.session_key === activeLegacyKey) ?? null
+    : null;
+  const legacyMessages = useMemo(
+    () => (activeLegacyKey ? readSessionMessages(activeLegacySession) : []),
+    [activeLegacyKey, activeLegacySession],
+  );
 
+  // Chat --------------------------------------------------------------------------------------
+  const chat = useGatewayChat(activeGatewayId);
+  const turn = chat.turn;
+  const isStreaming = turn?.phase === 'waiting' || turn?.phase === 'streaming';
+
+  const allGatewayMessages = useMemo(
+    () => readGatewayMessages(gatewayMessagesQuery.data ?? []),
+    [gatewayMessagesQuery.data],
+  );
+  // While a turn is shown, rows stored after it was sent are its own: show them once, as the turn.
+  const gatewayMessages = useMemo(
+    () => (turn ? allGatewayMessages.slice(0, turn.baselineCount) : allGatewayMessages),
+    [allGatewayMessages, turn],
+  );
+
+  /** The transcript in the Inspector / Distill shape. */
+  const inspectorMessages = useMemo(
+    () => (activeLegacyKey ? legacyMessages : gatewayViewsToHermesViews(gatewayMessages)),
+    [activeLegacyKey, legacyMessages, gatewayMessages],
+  );
+
+  // MCP approvals & undo (gateway tool calls carry no session id: all pending ones) ---------------
+  const mcpEnabled = selection?.kind !== 'legacy';
   const { data: serverApprovals = [] } = useQuery({
-    queryKey: ['mcp-approvals', activeSessionKey],
+    queryKey: ['mcp-approvals', 'pending'],
     queryFn: async () => {
       try {
-        return await listMcpApprovals({ sessionKey: activeSessionKey });
+        return await listMcpApprovals({ status: 'pending' });
       } catch {
         return [];
       }
     },
-    enabled: Boolean(activeSessionKey),
+    enabled: mcpEnabled,
   });
-
   const { data: serverUndos = [] } = useQuery({
-    queryKey: ['mcp-undo', activeSessionKey],
+    queryKey: ['mcp-undo', 'live'],
     queryFn: async () => {
       try {
-        return await listMcpUndoActions(activeSessionKey);
+        return (await listMcpUndoActions()).filter((u) => isUndoLive(u, Date.now()));
       } catch {
         return [];
       }
     },
-    enabled: Boolean(activeSessionKey),
+    enabled: mcpEnabled,
   });
 
+  const mergedUndoEntries = useMemo<Array<McpUndoActionDto & { undone?: boolean }>>(
+    () =>
+      mcpEnabled
+        ? serverUndos.map((u) => ({ ...u, undone: Boolean(u.undone_at || localUndoneIds[u.id]) }))
+        : [],
+    [mcpEnabled, serverUndos, localUndoneIds],
+  );
+  const mergedApprovals = useMemo<PendingMcpApprovalDto[]>(
+    () =>
+      mcpEnabled
+        ? serverApprovals.map((a) => ({ ...a, status: localApprovalStatus[a.id] ?? a.status }))
+        : [],
+    [mcpEnabled, serverApprovals, localApprovalStatus],
+  );
+
+  // Vault ------------------------------------------------------------------------------------
   const { data: vaultNotes = [] } = useQuery({
     queryKey: ['vault-notes', vaultQuery.trim()],
     queryFn: async () => {
@@ -164,7 +345,6 @@ export function useHermesData() {
       }
     },
   });
-
   const {
     data: selectedNote,
     isLoading: noteLoading,
@@ -175,138 +355,36 @@ export function useHermesData() {
     enabled: Boolean(selectedNotePath),
     retry: false,
   });
-
   const noteError = selectedNoteErrorObj
     ? describeApiError(selectedNoteErrorObj, 'Unable to read Vault note')
     : null;
 
-  // Chat state machine hook
-  const { turn, lastCompleted, isBusy, send, stop } = useHermesChat(activeSessionKey);
-  const isStreaming = turn?.phase === 'waiting' || turn?.phase === 'streaming';
-
-  // Messages normalized from active session
-  const activeSessionSummary = useMemo(
-    () =>
-      sessionDetail ?? sessions.find((s) => s.session_key === activeSessionKey) ?? null,
-    [sessionDetail, sessions, activeSessionKey],
-  );
-
-  const messages = useMemo(
-    () => readSessionMessages(activeSessionSummary),
-    [activeSessionSummary],
-  );
-
-  // Sync profile_slug from session when switching sessions
-  useEffect(() => {
-    if (activeSessionSummary?.profile_slug) {
-      setSelectedProfileSlug(activeSessionSummary.profile_slug);
-    }
-  }, [activeSessionSummary?.profile_slug]);
-
-  // Sticky high_level_mode resolution (default true on /hermes per 04:32 & M4A HermesPage baseline)
-  const highLevelMode = useMemo(() => {
-    if (activeSessionKey in highLevelOverrides) {
-      return highLevelOverrides[activeSessionKey]!;
-    }
-    if (typeof activeSessionSummary?.high_level_mode === 'boolean') {
-      return activeSessionSummary.high_level_mode;
-    }
-    return true;
-  }, [activeSessionKey, highLevelOverrides, activeSessionSummary?.high_level_mode]);
-
   const parsedDraft = useMemo(() => parseComposerDraft(draft), [draft]);
 
-  // Merge server undo entries with live SSE undo events
-  const mergedUndoEntries = useMemo<Array<McpUndoActionDto & { undone?: boolean }>>(() => {
-    const byId = new Map<string, McpUndoActionDto & { undone?: boolean }>();
-    for (const u of serverUndos) {
-      byId.set(u.id, {
-        ...u,
-        undone: Boolean(u.undone_at || localUndoneIds[u.id]),
-      });
-    }
-    const streamUndos = [
-      ...(turn?.undoEvents ?? []),
-      ...(lastCompleted?.undoEvents ?? []),
-    ];
-    for (const ev of streamUndos) {
-      if (!byId.has(ev.undoId)) {
-        byId.set(ev.undoId, {
-          id: ev.undoId,
-          session_key: activeSessionKey,
-          tool_name: ev.toolName,
-          undo_kind: 'inverse',
-          undo_payload: {},
-          entity_table: ev.entityTable,
-          entity_id: ev.entityId,
-          expires_at: ev.expiresAt ?? new Date(Date.now() + 15 * 60_000).toISOString(),
-          undone_at: localUndoneIds[ev.undoId] ? new Date().toISOString() : null,
-          created_at: new Date().toISOString(),
-          undone: Boolean(localUndoneIds[ev.undoId]),
-        });
-      }
-    }
-    return [...byId.values()];
-  }, [serverUndos, turn?.undoEvents, lastCompleted?.undoEvents, localUndoneIds, activeSessionKey]);
-
-  // Merge server approval entries with live SSE approval events
-  const mergedApprovals = useMemo<PendingMcpApprovalDto[]>(() => {
-    const byId = new Map<string, PendingMcpApprovalDto>();
-    for (const a of serverApprovals) {
-      byId.set(a.id, {
-        ...a,
-        status: localApprovalStatus[a.id] ?? a.status,
-      });
-    }
-    const streamApprovals = [
-      ...(turn?.approvalEvents ?? []),
-      ...(lastCompleted?.approvalEvents ?? []),
-    ];
-    for (const ev of streamApprovals) {
-      if (!byId.has(ev.approvalId)) {
-        const mappedStatus =
-          localApprovalStatus[ev.approvalId] ??
-          (ev.status === 'approved' || ev.status === 'rejected' ? ev.status : 'pending');
-        byId.set(ev.approvalId, {
-          id: ev.approvalId,
-          session_key: activeSessionKey,
-          tool_name: ev.toolName,
-          payload_json: ev.payloadJson ?? {},
-          status: mappedStatus,
-          created_at: new Date().toISOString(),
-        });
-      }
-    }
-    return [...byId.values()];
-  }, [
-    serverApprovals,
-    turn?.approvalEvents,
-    lastCompleted?.approvalEvents,
-    localApprovalStatus,
-    activeSessionKey,
-  ]);
-
-  // Create a new session (button or Cmd+Shift+O)
-  const handleCreateNewSession = useCallback(async () => {
-    const freshKey = newHermesSessionKey();
-    selectSession(freshKey);
-    setDraft('');
+  // New chat (button or Cmd+Shift+O) -------------------------------------------------------------
+  const createSession = useCallback(async (): Promise<GatewaySessionView | null> => {
+    setRailError(null);
+    setCreating(true);
     try {
-      await createHermesSession({
-        session_key: freshKey,
-        title: 'New Hermes Session',
-        origin: 'hermes_view',
-        high_level_mode: true,
-        profile_slug: selectedProfileSlug === 'default' ? null : selectedProfileSlug,
-      });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-sessions'] });
-      await queryClient.invalidateQueries({ queryKey: ['hermes-session', freshKey] });
-    } catch {
-      // Session will also be upserted on first chat turn if offline
+      const created = await createGatewaySession({ origin: 'hermes_view' });
+      queryClient.setQueryData(gatewaySessionKey(created.id), created);
+      queryClient.setQueryData(gatewayMessagesKey(created.id), []);
+      select({ kind: 'gateway', id: created.id });
+      void queryClient.invalidateQueries({ queryKey: ['hermes-gateway-sessions'] });
+      return created;
+    } catch (err) {
+      setRailError(describeApiError(err, 'Could not create a gateway session'));
+      return null;
+    } finally {
+      setCreating(false);
     }
-  }, [queryClient, selectSession, selectedProfileSlug]);
+  }, [queryClient, select]);
 
-  // Cmd+Shift+O / Ctrl+Shift+O keyboard shortcut for New Session (04:20, F25-R18)
+  const handleCreateNewSession = useCallback(async () => {
+    setDraft('');
+    await createSession();
+  }, [createSession]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
@@ -318,52 +396,77 @@ export function useHermesData() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleCreateNewSession]);
 
-  const gatewayMode =
-    turn?.gatewayMode ??
-    lastCompleted?.gatewayMode ??
-    gatewayHealth?.hermes_gateway ??
-    'offline_mock';
-  const isGatewayOnline = gatewayMode === 'online';
+  // Thinking Orb inputs ---------------------------------------------------------------------------
+  const orbTurn = turn ?? chat.lastCompleted;
+  const latestThinkingText = activeLegacyKey
+    ? legacyMessages[legacyMessages.length - 1]?.thinking ?? ''
+    : orbTurn?.reasoning || '';
+  const latestToolCalls = activeLegacyKey
+    ? legacyMessages[legacyMessages.length - 1]?.toolCalls ?? []
+    : turnToolCalls(orbTurn);
 
-  const orbVisible = highLevelMode || Boolean(turn?.orbActive);
-  const latestThinkingText =
-    turn?.thinkingText ||
-    lastCompleted?.thinkingText ||
-    messages[messages.length - 1]?.thinking ||
-    '';
-  const latestToolCalls =
-    turn?.toolCalls && turn.toolCalls.length > 0
-      ? turn.toolCalls
-      : lastCompleted?.toolCalls && lastCompleted.toolCalls.length > 0
-        ? lastCompleted.toolCalls
-        : messages[messages.length - 1]?.toolCalls ?? [];
+  const activeTitle = activeGatewaySession?.title || activeLegacySession?.title || '';
 
   return {
     queryClient,
-    activeSessionKey,
+    isMasked,
+    // selection
+    selection,
+    select,
+    activeGatewayId,
+    activeLegacyKey,
+    activeGatewaySession,
+    activeLegacySession,
+    activeTitle,
+    gatewaySessionError,
+    resolvingLink: Boolean(verifyId && verifyId === activeGatewayId && !gatewayDetail.isSuccess),
+    // rail
     searchQuery,
     setSearchQuery,
+    sourceFilter,
+    setSourceFilter,
+    sources,
+    activeOnly,
+    setActiveOnly,
     showArchived,
     setShowArchived,
-    selectedProfileSlug,
-    setSelectedProfileSlug,
-    selectedModel,
-    setSelectedModel,
+    legacyOpen,
+    setLegacyOpen,
+    railError,
+    setRailError,
+    creating,
+    gatewaySessions: visibleGatewaySessions,
+    gatewayListLoading: gatewayList.isLoading,
+    gatewayListError,
+    hasMoreSessions: Boolean(gatewayList.hasNextPage),
+    loadMoreSessions: () => void gatewayList.fetchNextPage(),
+    loadingMoreSessions: gatewayList.isFetchingNextPage,
+    legacySessions,
+    gatewayMode,
+    isGatewayOnline,
+    // transcript & chat
+    gatewayMessages,
+    gatewayMessagesLoading: gatewayMessagesQuery.isLoading,
+    legacyMessages,
+    inspectorMessages,
+    turn,
+    lastCompleted: chat.lastCompleted,
+    isBusy: chat.isBusy,
+    send: chat.send,
+    stop: chat.stop,
+    isStreaming,
+    createSession,
+    handleCreateNewSession,
     draft,
     setDraft,
-    setHighLevelOverrides,
-    inspectorOpen,
-    setInspectorOpen,
-    vaultQuery,
-    setVaultQuery,
-    selectedNotePath,
-    setSelectedNotePath,
-    distillPending,
-    setDistillPending,
-    distillError,
-    setDistillError,
-    lastDistilled,
-    setLastDistilled,
+    parsedDraft,
+    orbVisible: orbOn,
+    setOrbOn,
+    latestThinkingText,
+    latestToolCalls,
+    // MCP
+    mergedUndoEntries,
+    mergedApprovals,
     busyUndoId,
     setBusyUndoId,
     setLocalUndoneIds,
@@ -376,31 +479,23 @@ export function useHermesData() {
     setLocalApprovalStatus,
     approvalErrors,
     setApprovalErrors,
-    selectSession,
-    sessions,
-    agents,
+    // inspector
+    inspectorOpen,
+    setInspectorOpen,
+    vaultQuery,
+    setVaultQuery,
+    selectedNotePath,
+    setSelectedNotePath,
     vaultNotes,
     selectedNote,
     noteLoading,
     noteError,
-    turn,
-    lastCompleted,
-    isBusy,
-    send,
-    stop,
-    isStreaming,
-    activeSessionSummary,
-    messages,
-    highLevelMode,
-    parsedDraft,
-    mergedUndoEntries,
-    mergedApprovals,
-    handleCreateNewSession,
-    gatewayMode,
-    isGatewayOnline,
-    orbVisible,
-    latestThinkingText,
-    latestToolCalls,
+    distillPending,
+    setDistillPending,
+    distillError,
+    setDistillError,
+    lastDistilled,
+    setLastDistilled,
   };
 }
 

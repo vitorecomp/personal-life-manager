@@ -18,6 +18,11 @@ import {
   auditPixelatedSprites,
   auditApertureLogo,
   auditOrthogonalBlueprintCorridors,
+  openGuildHall,
+  guildCard,
+  meterValue,
+  hallCanvasPaintedSamples,
+  pollUntil,
 } from '../../harness';
 
 function makeUuidV7(): string {
@@ -222,12 +227,27 @@ test.describe('Tier 3 Pairwise — FUI Theme, Aperture, Sprites, Blueprint & Mob
           );
         expect(blockedByCircuitOrBarracks).toBe(true);
 
+        expect(liveDispatch.status).toBe(409);
+
         const dryRunRes = await api.post(`/api/agents/${knightId}/dispatch?dry_run=true`, {
           dry_run: true,
         });
         expect([200, 201]).toContain(dryRunRes.status);
 
-        await waitForAppReady(page, `${baseUrl}/agents`);
+        // The Guild hall: the resting knight sits in the barracks with an empty BUDGET bar.
+        await openGuildHall(page, baseUrl);
+        await pollUntil(() => hallCanvasPaintedSamples(page), (c) => c.painted > 0, {
+          label: 'the hall canvas to be painted',
+        });
+        const card = guildCard(page, String(knight.slug));
+        await expect(card).toContainText('Standby Knight T3-31');
+        await expect(card).toContainText('Resting (paused)');
+        expect(await meterValue(card, 'budget-bar')).toBe(0);
+        await expect(card.locator('[data-knight-sprite="portrait"] img')).toHaveCount(1);
+        await expect(
+          page.getByTestId('guild-hall-roster').locator(`li[data-knight-id="${knightId}"]`),
+        ).toHaveAttribute('data-zone', 'barracks');
+
         const spriteAudit = await auditPixelatedSprites(page);
         expect(spriteAudit.spriteCount).toBeGreaterThanOrEqual(1);
         expect(spriteAudit.violations).toEqual([]);

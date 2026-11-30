@@ -22,6 +22,10 @@ import {
   auditZeroBorderRadius,
   auditPixelatedSprites,
   auditOrthogonalBlueprintCorridors,
+  openGuildHall,
+  guildCard,
+  meterValue,
+  waitForRunStatus,
 } from '../../harness';
 
 function sha256File(filePath: string): string {
@@ -1235,7 +1239,7 @@ test.describe('Tier 4 Real-World Operator Journeys — Scenarios 1 to 9 (S01..S0
   );
 
   test(
-    '[T4][S09] Tactical RPG Agent Studio Operations: Deploy Knight in REF-13 Isometric Arena -> Configure SOUL.md Vars & Skill Policies (READ|APPROVE|AUTO) -> Dry-Run Sandbox -> Live [▶ Dispatch Now] via Mock Gateway -> Exhaust HP Budget Circuit Breaker -> Drag to Standby Barracks',
+    '[T4][S09] Tactical RPG Agent Studio Operations: Guild hall -> Configure SOUL.md Vars & Skill Policies (READ|APPROVE|AUTO) -> Dry-Run Sandbox -> Live quest from the knight panel via Mock Gateway (async run, SSE transcript) -> Exhaust HP Budget Circuit Breaker -> Rest in the Barracks',
     { tag: ['@tier4', '@F09', '@F10', '@F12', '@F21', '@F26'] },
     async ({ page }) => {
       const cleanup = new CleanupRegistry();
@@ -1250,15 +1254,16 @@ test.describe('Tier 4 Real-World Operator Journeys — Scenarios 1 to 9 (S01..S0
           async ({ baseUrl }) => {
             const api = createApiClient(baseUrl);
 
-            // Step 1: Inspect #141526 2:1 Isometric Knight Arena & Starter Order (F12, F21, F26)
-            await waitForAppReady(page, `${baseUrl}/agents`);
+            // Step 1: Inspect the Guild hall & Starter Order (F12, F21, F26)
+            await openGuildHall(page, baseUrl);
             const sprites = await auditPixelatedSprites(page);
             expect(sprites.spriteCount).toBeGreaterThanOrEqual(1);
             expect(sprites.violations).toEqual([]);
 
-            // Step 2: Forge Knight with SOUL.md Template Vars & 2x2 /mcp Skill Policies (F10, F12, F26)
+            // Step 2: Forge Knight with SOUL.md Template Vars & /mcp Skill Policies (F10, F12, F26)
+            const kaelSlug = uniqueId('artificer-kael');
             const knightRes = await api.post('/api/agents', {
-              slug: uniqueId('artificer-kael'),
+              slug: kaelSlug,
               name: 'Artificer Kael',
               knight_archetype: 'Artificer',
               crest_color: '#2CE5F2',
@@ -1294,7 +1299,7 @@ test.describe('Tier 4 Real-World Operator Journeys — Scenarios 1 to 9 (S01..S0
             });
             expect([200, 201]).toContain(trigRes.status);
 
-            // Step 3: Dry-Run Sandbox vs Live [▶ Dispatch Now] Execution (F09, F12, F26)
+            // Step 3: Dry-Run Sandbox (synchronous, no gateway) (F12, F26)
             const dryRunRes = await api.post(`/api/agents/${knightId}/dispatch`, {
               dry_run: true,
               sample_input: 'Verify SOUL template expansion',
@@ -1302,20 +1307,45 @@ test.describe('Tier 4 Real-World Operator Journeys — Scenarios 1 to 9 (S01..S0
             expect([200, 201]).toContain(dryRunRes.status);
             const todayIso = new Date().toISOString().slice(0, 10);
             expect(JSON.stringify(dryRunRes.json)).toContain(todayIso);
+            const kaelAdmissions = () =>
+              mockGateway.requestsTo('POST', '/v1/runs').filter((r) => r.sessionKey === `knight-${kaelSlug}`);
+            expect(kaelAdmissions()).toEqual([]);
 
-            mockGateway.clearRequests();
-            const liveRunRes = await api.post(`/api/agents/${knightId}/dispatch`, {
-              dry_run: false,
+            // Step 4: Live quest from the knight's side panel -> gateway run -> SSE transcript (F09, F12, F26)
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await openGuildHall(page, baseUrl);
+            await guildCard(page, kaelSlug).click();
+            const panel = page.getByTestId('guild-knight-panel');
+            await expect(panel.getByTestId('guild-panel-name')).toContainText('Artificer Kael');
+            await panel.getByTestId('guild-message-input').fill('Sweep the tactical board');
+            await panel.getByTestId('guild-queue-btn').click();
+
+            const admission = await mockGateway.waitForRequest(
+              (r) => r.method === 'POST' && r.route === '/v1/runs' && r.sessionKey === `knight-${kaelSlug}`,
+            );
+            expect(admission.sessionKey).toBe(`knight-${kaelSlug}`);
+            expect(String(admission.body.instructions)).toContain(todayIso);
+            const runs = await (async () => {
+              const deadline = Date.now() + 15_000;
+              for (;;) {
+                const list = unwrapList(await api.get(`/api/agent-runs?agent_id=${knightId}`)).filter(
+                  (r: any) => !r.is_dry_run,
+                );
+                if (list.length > 0 || Date.now() > deadline) return list;
+                await new Promise((r) => setTimeout(r, 150));
+              }
+            })();
+            expect(runs.length).toBe(1);
+            const done = await waitForRunStatus(api, runs[0].id, ['completed']);
+            expect(done.output_text).toBe('Knight Artificer Kael tactical sweep completed.');
+            await expect(panel.getByTestId('guild-transcript')).toContainText('tactical sweep completed', {
+              timeout: 15_000,
             });
-            expect([200, 201]).toContain(liveRunRes.status);
-            expect(mockGateway.requests.length).toBeGreaterThanOrEqual(1);
+            await expect(guildCard(page, kaelSlug).locator('.guild-light')).toHaveAttribute('data-state', 'idle', {
+              timeout: 15_000,
+            });
 
-            const runsRes = await api.get(`/api/agent-runs?agent_id=${knightId}`);
-            expect(runsRes.status).toBe(200);
-            const runs = unwrapList(runsRes);
-            expect(runs.length).toBeGreaterThanOrEqual(1);
-
-            // Step 4: Exhaust HP Monthly Budget Circuit Breaker & Move to Standby Barracks (F12, F26)
+            // Step 5: Exhaust HP Monthly Budget Circuit Breaker & Rest in the Barracks (F12, F26)
             const budgetZeroRes = await api.put(`/api/agents/${knightId}`, {
               name: 'Artificer Kael',
               knight_archetype: 'Artificer',
@@ -1330,16 +1360,8 @@ test.describe('Tier 4 Real-World Operator Journeys — Scenarios 1 to 9 (S01..S0
             const blockedDispatch = await api.post(`/api/agents/${knightId}/dispatch`, {
               dry_run: false,
             });
-            const wasBlocked =
-              blockedDispatch.status >= 400 ||
-              ['blocked', 'budget_exceeded', 'failed', 'paused', 'skipped'].includes(
-                String(
-                  (blockedDispatch.json?.run ?? blockedDispatch.json)?.status ??
-                    blockedDispatch.json?.error ??
-                    '',
-                ).toLowerCase(),
-              );
-            expect(wasBlocked).toBe(true);
+            expect(blockedDispatch.status).toBe(409);
+            expect(kaelAdmissions().length).toBe(1);
 
             const barracksRes = await api.put(`/api/agents/${knightId}`, {
               name: 'Artificer Kael',
@@ -1351,6 +1373,15 @@ test.describe('Tier 4 Real-World Operator Journeys — Scenarios 1 to 9 (S01..S0
               enabled: false,
             });
             expect(barracksRes.status).toBe(200);
+
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await openGuildHall(page, baseUrl);
+            const card = guildCard(page, kaelSlug);
+            await expect(card).toContainText('Resting (paused)');
+            expect(await meterValue(card, 'budget-bar')).toBe(0);
+            await expect(
+              page.getByTestId('guild-hall-roster').locator(`li[data-knight-id="${knightId}"]`),
+            ).toHaveAttribute('data-zone', 'barracks');
           },
         );
       } finally {

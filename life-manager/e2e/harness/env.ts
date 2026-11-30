@@ -715,6 +715,7 @@ export function buildDefaultBackendEnv(
     E2E_PATHS.youtubeListsNotesDir,
     'YOUTUBE_LISTS_NOTES_DIR',
   );
+  const hermesProfilesDir = resolveE2eHermesProfilesDir();
 
   return {
     ...(process.env as Record<string, string>),
@@ -737,7 +738,39 @@ export function buildDefaultBackendEnv(
     HERMES_ADMIN_USER: process.env.HERMES_ADMIN_USER || 'operator',
     HERMES_ADMIN_PASSWORD: process.env.HERMES_ADMIN_PASSWORD || 'hermes-os-local',
     REQUIRE_WEB_LOGIN: process.env.REQUIRE_WEB_LOGIN || 'false',
+    // Guild / champions: the server loads the repo-root `.env` with dotenv for every key the
+    // process env leaves unset, and a relative HERMES_PROFILES_DIR there resolves to the real
+    // `data/database/hermes-mds/profiles` (watched by the real Hermes gateway). Pin every champion
+    // setting to per-run fixtures so a promote in a spec can only write under os.tmpdir().
+    HERMES_PROFILES_DIR: hermesProfilesDir,
+    HERMES_MAIN_CONFIG: '',
+    HERMES_CHAMPION_MODEL: 'hermes-e2e-mock-model',
+    HERMES_CHAMPION_PROVIDER: 'mock',
+    GEMINI_API_KEY: '',
+    PLM_MCP_TOKEN: E2E_SHARED_MCP_TOKEN,
+    // Gateway keys are only ever sent to the mock gateway or an unreachable port.
+    HERMES_GATEWAY_API_KEY: '',
+    HERMES_API_KEY: '',
   };
+}
+
+/**
+ * The shared MCP identity's token (`PLM_MCP_TOKEN`) of every harness-started backend: `/mcp`
+ * calls bearing it run under the guild policy (Config › GUILD), like the main Hermes profile.
+ */
+export const E2E_SHARED_MCP_TOKEN = 'plm_mcp_e2e0000000000000000000000000000000000000000000000000000000000';
+
+/** `<E2E_RUN_FIXTURE_ROOT>/hermes-profiles` (or a safe E2E_HERMES_PROFILES_DIR inside os.tmpdir()). */
+export function resolveE2eHermesProfilesDir(): string {
+  const root = ensureRunFixtureEnv();
+  const raw = process.env.E2E_HERMES_PROFILES_DIR || path.join(root, 'hermes-profiles');
+  const safe = assertSafeE2eDataPath(raw, 'HERMES_PROFILES_DIR', { requireInsideTmp: true });
+  const isStaticMode =
+    process.argv.includes('--list') ||
+    process.argv.includes('--dry-check') ||
+    process.env.E2E_STATIC_MODE === '1';
+  if (!isStaticMode) fs.mkdirSync(safe, { recursive: true });
+  return safe;
 }
 
 function getManagedServerStatePath(): string | null {

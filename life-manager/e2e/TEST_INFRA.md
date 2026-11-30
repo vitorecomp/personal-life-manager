@@ -86,11 +86,11 @@ Paths below are relative to `life-manager/` (this file lives in `life-manager/e2
   | `REDIS_URL` | `redis://127.0.0.1:6379` | Redis connection string (Redis DB index `/2` is hard-blocked by Rule 7 guard). |
 - **Test case format**:
   - TypeScript Playwright `.spec.ts` suites using opaque-box REST/SSE (`fetch`), Streamable HTTP `/mcp` JSON-RPC 2.0, filesystem/git contract checks, and real Chromium browser DOM/computed-style/interaction verification against Web SPA (`http://127.0.0.1:8080`) and Mobile Companion preview (`http://127.0.0.1:4174`).
-  - Ephemeral harnesses in `e2e/harness/` provide a mock `hermes gateway` SSE server (`/v1/chat/completions`, `/v1/runs`, `X-Hermes-Session-Key`), loopback TCP/HTTP server prober targets, and `/tmp` read-only SQLite + Markdown fixtures matching `crawlers/youtube-lists` & `crawlers/youtube-ai`.
+  - Ephemeral harnesses in `e2e/harness/` provide a mock `hermes gateway` SSE server that follows the real Hermes 0.23 contract (`/v1/chat/completions`, async `/v1/runs` with `/events`, stop, steer, approval and clarify, `/api/sessions`, profile prefixes `/p/<profile>/`, `X-Hermes-Session-Key`), loopback TCP/HTTP server prober targets, and `/tmp` read-only SQLite + Markdown fixtures matching `crawlers/youtube-lists` & `crawlers/youtube-ai`.
 - **Directory layout**:
   - `e2e/pnpm-workspace.yaml`, `e2e/package.json`, `e2e/tsconfig.json`, `e2e/playwright.config.ts`, `e2e/run-e2e.mjs`
-  - `e2e/harness/` (`env.ts`, `api-helpers.ts`, `mcp-helpers.ts`, `mock-hermes-gateway.ts`, `mock-probe-target.ts`, `youtube-fixtures.ts`, `fui-rubric.ts`, `index.ts`)
-  - `e2e/tests/tier1/` — Isolated happy-path feature coverage (`197` tests in `13` `.spec.ts` files across `F01`–`F36`, threshold `>= 180`)
+  - `e2e/harness/` (`env.ts`, `api-helpers.ts`, `mcp-helpers.ts`, `mock-hermes-gateway.ts`, `guild-helpers.ts`, `mock-probe-target.ts`, `youtube-fixtures.ts`, `fui-rubric.ts`, `index.ts`)
+  - `e2e/tests/tier1/` — Isolated happy-path feature coverage (`209` tests in `14` `.spec.ts` files across `F01`–`F36`, including the Guild hall in `area-b-guild-hall.spec.ts`, threshold `>= 180`)
   - `e2e/tests/tier2/` — Boundary value analysis, negative security/validation, and offline/resilience cases (`197` tests in `13` `.spec.ts` files across `F01`–`F36`, threshold `>= 180`)
   - `e2e/tests/tier3/` — Pairwise cross-feature integration suites (`40` tests `T3-01`..`T3-40` in `3` `.spec.ts` files covering all `F01`–`F36` in `>= 2` pairs each, threshold `>= 36`)
   - `e2e/tests/tier4/` — Real-world multi-feature operator journeys & complete `REF-01`–`REF-14b` Visual Rubric Audit (`18` scenarios `S01`..`S18` in `2` `.spec.ts` files, threshold `>= 18`)

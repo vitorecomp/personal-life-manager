@@ -26,6 +26,7 @@ import {
   auditPixelatedSprites,
   auditApertureLogo,
   auditOrthogonalBlueprintCorridors,
+  createKnight,
 } from '../../harness';
 
 function makeUuidV7(): string {
@@ -583,21 +584,38 @@ test.describe('Tier 4 Real-World Operator Journeys & Visual Rubric Audits — Sc
             });
             expect([200, 201]).toContain(quizRes.status);
 
-            // Step 5: Deterministic Knight Dispatch Fallback on /agents (F12, F26)
-            const agents = unwrapList(await api.get('/api/agents'));
-            const activeKnight =
-              agents.find(
-                (k: any) =>
-                  k.enabled !== false &&
-                  Number(k.monthly_budget_cents ?? 500) > 0 &&
-                  k.grid_pos?.zone !== 'standby_barracks',
-              ) ?? agents[0];
-            expect(activeKnight).toBeTruthy();
+            // Step 5: Deterministic Knight Dispatch Fallback on /agents (F12, F26). A knight of its own:
+            // the database is shared with the main backend, where other specs keep starter knights busy.
+            const activeKnight = await createKnight(api, {
+              slug: uniqueId('s14-outage'),
+              name: 'Outage Sentinel',
+            });
+            cleanup.defer(async () => {
+              await api.delete(`/api/agents/${activeKnight.id}`);
+            });
 
             const dispatchRes = await api.post(`/api/agents/${activeKnight.id}/dispatch`, {
               dry_run: false,
             });
             expect(dispatchRes.status).toBeLessThan(500);
+            // No run can start: the quest is accepted (202) and waits on the board for the gateway.
+            expect(dispatchRes.status).toBe(202);
+            const quest = dispatchRes.json?.quest;
+            expect(quest?.status).toBe('queued');
+
+            try {
+              // The Guild hall says the gateway is offline and shows the waiting quest.
+              await page.emulateMedia({ reducedMotion: 'reduce' });
+              await waitForAppReady(page, `${baseUrl}/agents`);
+              await expect(page.getByTestId('guild-gateway-chip')).toContainText('OFFLINE');
+              await expect(page.getByTestId(`guild-quest-${quest.id}`)).toBeVisible();
+              await expect(
+                page.getByTestId(`guild-card-${activeKnight.slug}`).locator('.guild-light'),
+              ).toHaveAttribute('data-state', 'queued');
+            } finally {
+              // A starter knight's quest must not outlive the journey (the e2e database is shared).
+              await api.patch(`/api/quests/${quest.id}`, { status: 'cancelled' });
+            }
 
             expect(server500Responses).toEqual([]);
           },

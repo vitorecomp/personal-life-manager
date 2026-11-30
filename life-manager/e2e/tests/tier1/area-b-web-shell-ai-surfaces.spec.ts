@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import {
   E2E_URLS,
   ensureStackReady,
+  withIsolatedBackend,
+  startMockHermesGateway,
   createApiClient,
   unwrapList,
   uniqueId,
@@ -17,6 +19,17 @@ import {
   auditColorTokens,
   auditPixelatedSprites,
   auditApertureLogo,
+  createKnight,
+  getGuildState,
+  guildKnight,
+  listQuests,
+  openGuildHall,
+  guildCard,
+  meterValue,
+  hallCanvasPaintedSamples,
+  pollUntil,
+  GUILD_HALL_AREAS,
+  GUILD_POLICY_DOMAINS,
 } from '../../harness';
 
 function extractEntityId(record: Record<string, any> | null | undefined): string {
@@ -527,142 +540,141 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
   // ===========================================================================
 
   test(
-    '[T1][F25] renders /hermes workspace and supports session create, pin, search, fork, and archive',
+    '[T1][F25] renders /hermes over the gateway session store and supports session pin, search, fork, archive, and the read-only legacy archive',
     { tag: ['@tier1', '@F25'] },
     async ({ page }) => {
-      const api = createApiClient();
-      const cleanup = new CleanupRegistry();
-      const sessionKey = uniqueId('sess-f25-rail');
+      const gateway = await startMockHermesGateway();
       const sessionTitle = `Q2 Architecture Review ${uniqueId('title')}`;
+      const reviewId = `cli_${Date.now().toString(36)}_review`;
+      const otherId = `tg_${Date.now().toString(36)}_groceries`;
+      const now = Date.now() / 1000;
+      gateway.addSession({ id: reviewId, source: 'cli', title: sessionTitle, last_active: now }, [
+        { role: 'user', content: 'Review the Q2 architecture' },
+        { role: 'assistant', content: 'The Q2 architecture is sound.' },
+      ]);
+      gateway.addSession({ id: otherId, source: 'telegram', title: 'Groceries', last_active: now - 60 }, [
+        { role: 'user', content: 'Buy milk' },
+      ]);
 
       try {
-        const createRes = await api.post('/api/hermes/sessions', {
-          session_key: sessionKey,
-          title: sessionTitle,
-          origin: 'hermes_view',
-          pinned: true,
-        });
-        expect(createRes.ok).toBe(true);
-        cleanup.defer(async () => {
-          await api.delete(`/api/hermes/sessions/${encodeURIComponent(sessionKey)}`);
-        });
-
-        await waitForAppReady(
-          page,
-          `${E2E_URLS.baseUrl}/hermes?session=${encodeURIComponent(sessionKey)}`,
-        );
-
-        const hermesRailDom = await page.evaluate((expectedTitle) => {
-          const railEl = document.querySelector(
-            '[data-testid*="session" i], aside, nav, [role="navigation"]',
-          );
-          const composerEl = document.querySelector(
-            'textarea, input[type="text"], [data-testid*="composer" i], [placeholder*="Hermes" i], [placeholder*="message" i]',
-          );
-          const bodyText = document.body?.innerText || '';
-          return {
-            hasSessionRail: Boolean(railEl),
-            hasComposer: Boolean(composerEl),
-            showsSessionOrWorkspace:
-              bodyText.includes(expectedTitle) || /hermes|session|pinned/i.test(bodyText),
-          };
-        }, sessionTitle);
-
-        expect(hermesRailDom.hasSessionRail).toBe(true);
-        expect(hermesRailDom.hasComposer).toBe(true);
-        expect(hermesRailDom.showsSessionOrWorkspace).toBe(true);
-
-        const searchRes = await api.get(
-          `/api/hermes/sessions?q=${encodeURIComponent('Architecture Review')}`,
-        );
-        expect(searchRes.status).toBe(200);
-        const searchList = unwrapList<Record<string, any>>(searchRes, ['sessions']);
-        expect(searchList.some((s) => extractEntityId(s) === sessionKey)).toBe(true);
-
-        const forkRes = await api.post(
-          `/api/hermes/sessions/${encodeURIComponent(sessionKey)}/fork`,
-          {
-            title: `${sessionTitle} (Branch)`,
-          },
-        );
-        expect(forkRes.ok).toBe(true);
-        const forkedKey = extractEntityId(forkRes.json);
-        if (forkedKey) {
-          cleanup.defer(async () => {
-            await api.delete(`/api/hermes/sessions/${encodeURIComponent(forkedKey)}`);
+        await withIsolatedBackend({ HERMES_GATEWAY_URL: gateway.baseV1Url }, async ({ baseUrl }) => {
+          const api = createApiClient(baseUrl);
+          const legacyKey = uniqueId('sess-f25-legacy');
+          const legacyRes = await api.post('/api/hermes/sessions', {
+            session_key: legacyKey,
+            title: `Legacy ${sessionTitle}`,
+            origin: 'hermes_view',
           });
-        }
+          expect(legacyRes.ok).toBe(true);
 
-        const archiveRes = await api.patch(
-          `/api/hermes/sessions/${encodeURIComponent(sessionKey)}`,
-          { archived: true },
-        );
-        expect(archiveRes.status).toBe(200);
+          await waitForAppReady(page, `${baseUrl}/hermes`);
+          const rail = page.getByTestId('hermes-session-rail');
+          await expect(rail).toBeVisible();
+          await expect(page.getByTestId('hermes-composer')).toBeVisible();
+          const review = page.getByTestId(`hermes-session-item-${reviewId}`);
+          await expect(review).toContainText(sessionTitle);
+          await expect(review).toHaveAttribute('data-source', 'cli');
+          await expect(page.getByTestId(`hermes-session-item-${otherId}`)).toBeVisible();
+
+          // Open it: the transcript comes from the gateway.
+          await review.getByText(sessionTitle).first().click();
+          await expect(page).toHaveURL(new RegExp(`session=${reviewId}`));
+          await expect(page.getByTestId('hermes-transcript')).toContainText('The Q2 architecture is sound.');
+
+          // Pin (app-side metadata).
+          await page.getByTestId(`hermes-session-pin-${reviewId}`).click();
+          await expect(page.getByTestId(`hermes-session-pin-${reviewId}`)).toHaveText('UNPIN');
+          const pinned = await api.get(`/api/hermes/gateway/sessions/${reviewId}`);
+          expect(pinned.status).toBe(200);
+          expect(pinned.json.pinned).toBe(true);
+
+          // Search (title, preview, id) and the source filter.
+          await page.getByTestId('hermes-session-search').fill('Architecture Review');
+          await expect(page.getByTestId(`hermes-session-item-${otherId}`)).toHaveCount(0);
+          await expect(review).toBeVisible();
+          await page.getByTestId('hermes-session-search').fill('');
+          await page.getByTestId('hermes-source-filter-telegram').click();
+          await expect(page.getByTestId(`hermes-session-item-${otherId}`)).toBeVisible();
+          await expect(review).toHaveCount(0);
+          await page.getByTestId('hermes-source-filter-all').click();
+          await expect(review).toBeVisible();
+
+          // Fork: the gateway branches the transcript and the fork becomes the active session.
+          await page.getByTestId(`hermes-session-fork-${reviewId}`).click();
+          const forkReq = await gateway.waitForRequest(
+            (r) => r.method === 'POST' && r.route === `/api/sessions/${reviewId}/fork`,
+          );
+          expect(forkReq).toBeTruthy();
+          const fork = gateway.sessions().find((s) => s.parent_session_id === reviewId);
+          expect(fork).toBeDefined();
+          await expect(page).toHaveURL(new RegExp(`session=${String(fork!.id)}`));
+          await expect(page.getByTestId(`hermes-session-item-${String(fork!.id)}`)).toBeVisible();
+
+          // Archive: hidden from the default list, back with [ARCHIVED].
+          await page.getByTestId(`hermes-session-archive-${reviewId}`).click();
+          await expect(review).toHaveCount(0, { timeout: 15_000 });
+          const archived = await api.get(`/api/hermes/gateway/sessions/${reviewId}`);
+          expect(archived.json.archived).toBe(true);
+          await page.getByTestId('hermes-show-archived-toggle').click();
+          await expect(review).toBeVisible();
+
+          // The local archive opens read-only (no writes to legacy sessions any more).
+          await waitForAppReady(page, `${baseUrl}/hermes?legacy=${encodeURIComponent(legacyKey)}`);
+          await expect(page.getByTestId('hermes-legacy-readonly-banner')).toBeVisible();
+          await expect(page.getByTestId('hermes-send-btn')).toBeDisabled();
+          expect(gateway.requestsTo('POST', /^\/api\/sessions\/[^/]+\/chat\/stream$/)).toEqual([]);
+
+          await api.delete(`/api/hermes/sessions/${encodeURIComponent(legacyKey)}`);
+        });
       } finally {
-        await cleanup.runAll();
+        await gateway.close();
       }
     },
   );
 
   test(
-    '[T1][F25] streams unified X-Hermes-Session-Key chat on /hermes and renders markdown and thinking blocks',
+    '[T1][F25] streams a new /hermes chat into a fresh gateway session (POST /chat/stream) and renders the markdown reply',
     { tag: ['@tier1', '@F25'] },
     async ({ page }) => {
-      const api = createApiClient();
-      const cleanup = new CleanupRegistry();
-      const sessionKey = uniqueId('sess-f25-stream');
+      const reply = '| Domain | Status |\n| --- | --- |\n| Todos | 3 open |\n| Goals | on pace |';
+      const gateway = await startMockHermesGateway({ responseText: reply });
       const promptText = 'Summarize active operations in a markdown table';
 
       try {
-        cleanup.defer(async () => {
-          await api.delete(`/api/hermes/sessions/${encodeURIComponent(sessionKey)}`);
-        });
+        await withIsolatedBackend({ HERMES_GATEWAY_URL: gateway.baseV1Url }, async ({ baseUrl }) => {
+          await waitForAppReady(page, `${baseUrl}/hermes`);
+          await expect(page.getByTestId('hermes-active-session-key')).toContainText('NEW CHAT');
 
-        const streamUrl = api.resolveUrl('/api/hermes/chat/stream');
-        const events = await readSseEvents(streamUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Hermes-Session-Key': sessionKey,
-          },
-          body: JSON.stringify({
-            message: promptText,
-            session_key: sessionKey,
-            high_level_mode: true,
-            origin: 'hermes_view',
-          }),
-          stopOnEvent: 'done',
-          timeoutMs: 10_000,
-        });
-        expect(events.length).toBeGreaterThan(0);
+          await page.getByTestId('hermes-composer').fill(promptText);
+          await page.getByTestId('hermes-send-btn').click();
 
-        await waitForAppReady(
-          page,
-          `${E2E_URLS.baseUrl}/hermes?session=${encodeURIComponent(sessionKey)}`,
-        );
-
-        const streamDom = await page.evaluate((expectedPrompt) => {
-          const mainEl = document.querySelector('main, [role="main"], #root');
-          const thinkingOrOrb = document.querySelector(
-            '[data-testid*="thinking" i], details, [data-fui="geodesic-thinking-orb"], [data-testid="high-level-plan-toggle"]',
+          // A fresh chat creates its gateway session first, then streams the turn into it.
+          const created = await gateway.waitForRequest((r) => r.method === 'POST' && r.route === '/api/sessions');
+          expect(created).toBeTruthy();
+          const chat = await gateway.waitForRequest(
+            (r) => r.method === 'POST' && /^\/api\/sessions\/[^/]+\/chat\/stream$/.test(r.route),
           );
-          const textContent = mainEl?.textContent || '';
-          return {
-            hasMainStream: Boolean(mainEl) && textContent.length > 0,
-            hasThinkingOrOrbSurface:
-              Boolean(thinkingOrOrb) ||
-              textContent.includes(expectedPrompt) ||
-              /thinking|high_level_plan|hermes/i.test(textContent),
-          };
-        }, promptText);
+          expect(chat.body.message).toBe(promptText);
+          const sessionId = chat.route.split('/')[3]!;
+          await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
+          await expect(page.getByTestId('hermes-active-session-key')).toContainText(sessionId);
 
-        expect(streamDom.hasMainStream).toBe(true);
-        expect(streamDom.hasThinkingOrOrbSurface).toBe(true);
+          const transcript = page.getByTestId('hermes-transcript');
+          await expect(transcript).toContainText(promptText);
+          await expect(transcript.locator('table')).toBeVisible({ timeout: 15_000 });
+          await expect(transcript).toContainText('on pace');
+          await expect(page.getByTestId(`hermes-session-item-${sessionId}`)).toBeVisible({ timeout: 15_000 });
 
-        const radiusAudit = await auditZeroBorderRadius(page);
-        expect(radiusAudit.violations).toEqual([]);
+          // The gateway kept both turns (the transcript is the gateway's).
+          expect(gateway.sessionMessages(sessionId).map((m) => m.role)).toEqual(['user', 'assistant']);
+          const meta = await createApiClient(baseUrl).get(`/api/hermes/gateway/sessions/${sessionId}`);
+          expect(meta.status).toBe(200);
+
+          const radiusAudit = await auditZeroBorderRadius(page);
+          expect(radiusAudit.violations).toEqual([]);
+        });
       } finally {
-        await cleanup.runAll();
+        await gateway.close();
       }
     },
   );
@@ -897,11 +909,11 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
   );
 
   // ===========================================================================
-  // Feature F26 — Agent Studio Isometric Knight Arena (/agents) (5 tests)
+  // Feature F26 — Agent Studio: the Guild hall (/agents, nav GUILD) (5 tests)
   // ===========================================================================
 
   test(
-    '[T1][F26] renders /agents 2:1 Isometric Knight Arena with 4 tactical zones, 4 Starter Knights, and HP/EP bars',
+    '[T1][F26] renders the /agents Guild hall: isometric canvas, status cards for the 4 Starter Knights with BUDGET/TOKENS bars, and the hall areas',
     { tag: ['@tier1', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -909,41 +921,33 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
       expect(agentsRes.status).toBe(200);
       const agents = unwrapList<Record<string, any>>(agentsRes, ['agents']);
       expect(agents.length).toBeGreaterThanOrEqual(4);
+      const state = await getGuildState(api);
+      expect(state.knights.length).toBe(agents.length);
 
-      await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
-
-      const arenaDom = await page.evaluate(() => {
-        const knightSprites = document.querySelectorAll(
-          '[data-fui="isometric-knight-sprite"], [data-knight-sprite], [data-archetype]',
-        );
-        const hpBars = document.querySelectorAll(
-          '[data-knight-part="hp-bar"], [data-testid*="hp-bar" i]',
-        );
-        const epBars = document.querySelectorAll(
-          '[data-knight-part="ep-bar"], [data-testid*="ep-bar" i]',
-        );
-        const zoneEls = document.querySelectorAll(
-          '[data-zone], [data-testid*="zone" i]',
-        );
-        const bodyText = document.body?.innerText || '';
-        const matchedZones = [
-          /watchtower|frontline/i.test(bodyText),
-          /ambush/i.test(bodyText),
-          /council/i.test(bodyText),
-          /barracks/i.test(bodyText),
-        ].filter(Boolean).length;
-        return {
-          knightSpriteCount: knightSprites.length,
-          hpBarCount: hpBars.length,
-          epBarCount: epBars.length,
-          zoneCount: Math.max(zoneEls.length, matchedZones),
-        };
+      await openGuildHall(page, E2E_URLS.baseUrl);
+      const painted = await pollUntil(() => hallCanvasPaintedSamples(page), (c) => c.painted > 0, {
+        label: 'the hall canvas to be painted',
       });
+      expect(painted.width).toBeGreaterThan(0);
 
-      expect(arenaDom.knightSpriteCount).toBeGreaterThanOrEqual(4);
-      expect(arenaDom.hpBarCount).toBeGreaterThanOrEqual(4);
-      expect(arenaDom.epBarCount).toBeGreaterThanOrEqual(4);
-      expect(arenaDom.zoneCount).toBeGreaterThanOrEqual(4);
+      const hallDom = await page.evaluate(() => ({
+        portraits: document.querySelectorAll('[data-knight-sprite="portrait"]').length,
+        cards: document.querySelectorAll('[data-testid^="guild-card-"][data-archetype]').length,
+        budgetBars: document.querySelectorAll('[data-knight-part="budget-bar"]').length,
+        tokensBars: document.querySelectorAll('[data-knight-part="tokens-bar"]').length,
+        zones: Array.from(document.querySelectorAll('[data-testid="guild-hall-roster"] li[data-zone]')).map((li) =>
+          li.getAttribute('data-zone'),
+        ),
+        text: document.body?.innerText || '',
+      }));
+      expect(hallDom.cards).toBe(agents.length);
+      expect(hallDom.portraits).toBeGreaterThanOrEqual(4);
+      expect(hallDom.budgetBars).toBeGreaterThanOrEqual(4);
+      expect(hallDom.tokensBars).toBeGreaterThanOrEqual(4);
+      for (const area of GUILD_HALL_AREAS) expect(hallDom.zones).toContain(area);
+      for (const name of ['chronos', 'aurum', 'lyra', 'vex']) {
+        expect(hallDom.text.toLowerCase()).toContain(name);
+      }
 
       const radiusAudit = await auditZeroBorderRadius(page);
       expect(radiusAudit.violations).toEqual([]);
@@ -955,7 +959,7 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
   );
 
   test(
-    '[T1][F26] updates Knight 2x2 /mcp Skill Slot policies across READ, APPROVE, and AUTO on /agents',
+    '[T1][F26] updates a Knight\'s per-domain /mcp tools policy (READ, APPROVE, AUTO) in the forge once it is a champion',
     { tag: ['@tier1', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -963,14 +967,11 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
       const slug = uniqueId('knight-skill-slots');
 
       try {
-        const createRes = await api.post('/api/agents', {
+        const knight = await createKnight(api, {
           slug,
           name: 'Skill Slot Vanguard',
-          archetype: 'vanguard',
           knight_archetype: 'vanguard',
           crest_color: '#F59E0B',
-          zone: 'event_ambush',
-          grid_pos: { x: 2, y: 2, zone: 'event_ambush' },
           system_prompt: 'Guard portfolio drift thresholds.',
           tools_policy: {
             'todos.*': 'READ',
@@ -978,49 +979,50 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
             'dashboards.*': 'READ',
             'goals.*': 'READ',
           },
-          monthly_budget_cents: 500,
         });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
+        const knightId = String(knight.id);
         cleanup.defer(async () => {
           await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
         });
 
-        const updateRes = await api.put(`/api/agents/${encodeURIComponent(knightId)}`, {
-          tools_policy: {
-            'todos.*': 'AUTO',
-            'finance.*': 'APPROVE',
-            'dashboards.*': 'AUTO',
-            'goals.*': 'APPROVE',
-          },
-        });
-        expect(updateRes.status).toBe(200);
+        // A default knight runs under the guild policy: the forge says so instead of slots.
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        await guildCard(page, slug).click();
+        await page.getByTestId('guild-knight-panel').getByTestId('edit-knight-btn').click();
+        const forge = page.getByTestId('knight-forge-modal');
+        await expect(forge).toBeVisible();
+        const note = forge.getByTestId('forge-policy-guild-note');
+        await expect(note).toBeVisible();
+        for (const domain of GUILD_POLICY_DOMAINS) await expect(note).toContainText(domain);
+        await expect(forge.getByTestId('forge-promote-btn')).toBeVisible();
 
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
+        // Promote (its own Hermes profile, in the per-run temporary profiles folder).
+        await forge.getByTestId('forge-promote-btn').click();
+        await forge.getByTestId('forge-promote-confirm-btn').click();
+        await expect(forge.getByTestId('forge-policy-todos-read')).toBeVisible({ timeout: 15_000 });
 
-        const knightCard = page.locator(':text("Skill Slot Vanguard")').first();
-        if ((await knightCard.count()) > 0 && (await knightCard.isVisible())) {
-          await knightCard.click();
-        }
-
-        const skillDom = await page.evaluate(() => {
-          const bodyText = document.body?.innerText || '';
-          const sprites = document.querySelectorAll(
-            '[data-fui="isometric-knight-sprite"], [data-archetype]',
-          );
-          return {
-            hasKnightSprites: sprites.length > 0,
-            hasSkillPolicyText: /READ|APPROVE|AUTO/i.test(bodyText),
-          };
-        });
-        expect(skillDom.hasKnightSprites).toBe(true);
-        expect(skillDom.hasSkillPolicyText).toBe(true);
+        // The slots mirror the stored policy; change three domains and save.
+        await expect(forge.getByTestId('forge-policy-todos-read')).toHaveAttribute('aria-pressed', 'true');
+        await expect(forge.getByTestId('forge-policy-finance-approve')).toHaveAttribute('aria-pressed', 'true');
+        await expect(forge.getByTestId('forge-policy-routines-none')).toHaveAttribute('aria-pressed', 'true');
+        await forge.getByTestId('forge-policy-todos-auto').click();
+        await forge.getByTestId('forge-policy-dashboards-auto').click();
+        await forge.getByTestId('forge-policy-goals-approve').click();
+        await forge.getByTestId('forge-submit-btn').click();
+        await expect(forge).toHaveCount(0, { timeout: 15_000 });
 
         const getRes = await api.get(`/api/agents/${encodeURIComponent(knightId)}`);
         expect(getRes.status).toBe(200);
-        const policyStr = JSON.stringify(getRes.json);
-        expect(policyStr).toContain('AUTO');
-        expect(policyStr).toContain('APPROVE');
+        const agent = getRes.json?.data ?? getRes.json;
+        expect(agent.is_champion).toBe(true);
+        const policy = agent.tools_policy as Record<string, string>;
+        const modeOf = (domain: string) =>
+          Object.entries(policy).find(([k]) => k === domain || k.startsWith(`${domain}.`) || k.startsWith(`${domain}_`))?.[1];
+        expect(modeOf('todos')).toBe('AUTO');
+        expect(modeOf('dashboards')).toBe('AUTO');
+        expect(modeOf('goals')).toBe('APPROVE');
+        expect(modeOf('finance')).toBe('APPROVE');
+        await expect(guildCard(page, slug)).toHaveAttribute('data-champion', 'true');
       } finally {
         await cleanup.runAll();
       }
@@ -1028,7 +1030,7 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
   );
 
   test(
-    '[T1][F26] creates a new Knight via Knight Forge with SOUL.md template directives and cron/event triggers',
+    '[T1][F26] creates a new Knight via the Knight Forge with SOUL.md template directives and cron/event triggers',
     { tag: ['@tier1', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -1036,55 +1038,53 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
       const slug = uniqueId('knight-forge-sentinel');
 
       try {
-        const createRes = await api.post('/api/agents', {
-          slug,
-          name: 'Sentinel — The Vault Watcher',
-          archetype: 'artificer',
-          knight_archetype: 'artificer',
-          crest_color: '#2CE5F2',
-          zone: 'cron_watchtower',
-          grid_pos: { x: 1, y: 3, zone: 'cron_watchtower' },
-          system_prompt:
-            '# SOUL.md\nDate: {{today}}\nGoals: {{active_goals}}\nPortfolio: {{portfolio_summary}}',
-          monthly_budget_cents: 600,
-        });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
         cleanup.defer(async () => {
-          await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
+          const res = await api.get(`/api/agents/${encodeURIComponent(slug)}`);
+          if (res.status === 200) {
+            await api.delete(`/api/agents/${encodeURIComponent(String((res.json?.data ?? res.json).id))}`);
+          }
         });
 
-        const trigRes = await api.post(
-          `/api/agents/${encodeURIComponent(knightId)}/triggers`,
-          {
-            type: 'cron',
-            trigger_type: 'cron',
-            cron_expr: '0 0 9 * * 1-5',
-            config_json: { cron: '0 0 9 * * 1-5' },
-            enabled: true,
-          },
-        );
-        expect(trigRes.ok).toBe(true);
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        await page.getByTestId('forge-knight-btn').click();
+        const forge = page.getByTestId('knight-forge-modal');
+        await expect(forge).toBeVisible();
+        await forge.getByTestId('forge-name-input').fill('Sentinel — The Vault Watcher');
+        await forge.getByTestId('forge-slug-input').fill(slug);
+        await forge.getByTestId('forge-archetype-select').selectOption('artificer');
+        await forge.getByTestId('forge-crest-input').fill('#2CE5F2');
+        await forge.getByTestId('forge-soul-textarea').fill('# SOUL.md\nDate: ');
+        await forge.getByTestId('soul-var-today').click();
+        await forge.getByTestId('soul-var-active_goals').click();
+        await forge.getByTestId('soul-var-portfolio_summary').click();
+        await expect(forge.getByTestId('forge-soul-textarea')).toHaveValue(/\{\{today\}\}[\s\S]*\{\{active_goals\}\}[\s\S]*\{\{portfolio_summary\}\}/);
+        await forge.getByTestId('forge-budget-input').fill('6');
+        await forge.getByTestId('forge-cron-input').fill('0 9 * * 1-5');
+        await forge.getByTestId('forge-event-toggle-YoutubeCrawlerSynced').click();
+        await forge.getByTestId('forge-submit-btn').click();
+        await expect(forge).toHaveCount(0, { timeout: 15_000 });
 
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
+        await expect(guildCard(page, slug)).toBeVisible({ timeout: 15_000 });
+        await expect(guildCard(page, slug)).toHaveAttribute('data-archetype', 'artificer');
+        await expect(page.getByTestId('knights-status-banner')).toContainText('joins the guild');
 
-        const forgeDom = await page.evaluate(() => {
-          const bodyText = document.body?.innerText || '';
-          const sprites = document.querySelectorAll(
-            '[data-fui="isometric-knight-sprite"], [data-archetype]',
-          );
-          return {
-            hasKnightSprites: sprites.length > 0,
-            showsSentinelOrForgeUi:
-              bodyText.includes('Sentinel') || /forge|soul\.md|watchtower|trigger/i.test(bodyText),
-          };
-        });
-        expect(forgeDom.hasKnightSprites).toBe(true);
-        expect(forgeDom.showsSentinelOrForgeUi).toBe(true);
-
-        const getRes = await api.get(`/api/agents/${encodeURIComponent(knightId)}`);
+        const getRes = await api.get(`/api/agents/${encodeURIComponent(slug)}`);
         expect(getRes.status).toBe(200);
-        expect(JSON.stringify(getRes.json)).toContain('Sentinel — The Vault Watcher');
+        const agent = getRes.json?.data ?? getRes.json;
+        expect(agent.name).toBe('Sentinel — The Vault Watcher');
+        expect(agent.crest_color.toUpperCase()).toBe('#2CE5F2');
+        expect(Number(agent.monthly_budget_cents)).toBe(600);
+        expect(agent.system_prompt).toContain('{{today}}');
+        expect(agent.system_prompt).toContain('{{active_goals}}');
+        expect(agent.system_prompt).toContain('{{portfolio_summary}}');
+
+        const trigRes = await api.get(`/api/agents/${encodeURIComponent(String(agent.id))}/triggers`);
+        const triggers = unwrapList<Record<string, any>>(trigRes, ['triggers']);
+        const cron = triggers.find((t) => t.type === 'cron');
+        const event = triggers.find((t) => t.type === 'event');
+        expect(cron?.config_json?.cron).toBe('0 9 * * 1-5');
+        expect(cron?.next_run_at).toBeTruthy();
+        expect(event?.config_json?.event).toBe('YoutubeCrawlerSynced');
       } finally {
         await cleanup.runAll();
       }
@@ -1092,7 +1092,7 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
   );
 
   test(
-    '[T1][F26] dispatches a live Knight run ([Dispatch Now]) on /agents and records telemetry in /api/agent-runs',
+    '[T1][F26] dispatches a Knight quest on /agents: with the gateway down the quest waits on the quest board and can be cancelled',
     { tag: ['@tier1', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -1100,53 +1100,50 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
       const slug = uniqueId('knight-ui-dispatch');
 
       try {
-        const createRes = await api.post('/api/agents', {
+        const knight = await createKnight(api, {
           slug,
           name: 'Arena Dispatch Paladin',
-          archetype: 'paladin',
-          knight_archetype: 'paladin',
-          crest_color: '#F87C18',
-          zone: 'cron_watchtower',
-          grid_pos: { x: 2, y: 2, zone: 'cron_watchtower' },
           system_prompt: 'Execute tactical brief on {{today}}.',
-          monthly_budget_cents: 500,
         });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
+        const knightId = String(knight.id);
         cleanup.defer(async () => {
           await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
         });
 
-        const dispatchRes = await api.post(
-          `/api/agents/${encodeURIComponent(knightId)}/dispatch`,
-          {
-            dry_run: false,
-            input: 'Tactical Frontline Dispatch',
-          },
-        );
-        expect(dispatchRes.ok).toBe(true);
-
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
-
-        const dispatchDom = await page.evaluate(() => {
-          const bodyText = document.body?.innerText || '';
-          const sprites = document.querySelectorAll(
-            '[data-fui="isometric-knight-sprite"], [data-archetype]',
-          );
-          return {
-            hasArenaSprites: sprites.length > 0,
-            hasDispatchOrRunUi:
-              bodyText.includes('Arena Dispatch Paladin') ||
-              /dispatch|run|queue|timeline/i.test(bodyText),
-          };
+        // The e2e stack's gateway is unreachable: the quest is accepted (202) and stays queued.
+        const dispatchRes = await api.post(`/api/agents/${encodeURIComponent(knightId)}/dispatch`, {
+          dry_run: false,
+          input: 'Tactical Frontline Dispatch',
         });
-        expect(dispatchDom.hasArenaSprites).toBe(true);
-        expect(dispatchDom.hasDispatchOrRunUi).toBe(true);
+        expect(dispatchRes.status).toBe(202);
+        expect(dispatchRes.json.run ?? null).toBeNull();
+        const quest = dispatchRes.json.quest;
+        expect(quest.status).toBe('queued');
+        expect(quest.agent_id).toBe(knightId);
+        expect(quest.title).toBe('Tactical Frontline Dispatch');
+        expect(quest.source).toBe('manual');
+        const runsRes = await api.get(`/api/agent-runs?agent_id=${encodeURIComponent(knightId)}`);
+        expect(unwrapList(runsRes, ['agent_runs', 'runs']).filter((r: any) => !r.is_dry_run)).toEqual([]);
+        expect((await guildKnight(api, knightId))?.state).toBe('queued');
 
-        const runsRes = await api.get('/api/agent-runs');
-        expect(runsRes.status).toBe(200);
-        const runs = unwrapList<Record<string, any>>(runsRes, ['agent_runs', 'runs']);
-        expect(runs.some((r) => String(r.agent_id) === knightId)).toBe(true);
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        const card = guildCard(page, slug);
+        await expect(card.locator('.guild-light')).toHaveAttribute('data-state', 'queued');
+        await expect(card).toContainText('1 quest(s) queued');
+        const row = page.getByTestId(`guild-quest-${quest.id}`);
+        await expect(row).toContainText('Tactical Frontline Dispatch');
+        await expect(row).toContainText('Arena Dispatch Paladin');
+        await expect(page.getByTestId('guild-hall-roster').locator(`li[data-knight-id="${knightId}"]`)).toHaveAttribute(
+          'data-zone',
+          'quest_board',
+        );
+
+        await page.getByTestId(`guild-quest-cancel-${quest.id}`).click();
+        await pollUntil(async () => (await api.get(`/api/quests/${quest.id}`)).json?.status, (s) => s === 'cancelled', {
+          label: 'the quest to be cancelled',
+        });
+        expect((await listQuests(api, `agent_id=${knightId}`)).length).toBe(0);
+        await expect(card.locator('.guild-light')).toHaveAttribute('data-state', 'idle', { timeout: 15_000 });
       } finally {
         await cleanup.runAll();
       }
@@ -1154,7 +1151,7 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
   );
 
   test(
-    '[T1][F26] executes Dry-Run Sandbox on /agents without deducting Knight HP budget',
+    '[T1][F26] executes the Dry-Run Sandbox for a Knight without deducting its budget (BUDGET bar stays at 100%)',
     { tag: ['@tier1', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -1162,53 +1159,41 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
       const slug = uniqueId('knight-ui-dryrun');
 
       try {
-        const createRes = await api.post('/api/agents', {
+        const knight = await createKnight(api, {
           slug,
           name: 'Sandbox Lore Warden',
-          archetype: 'lore_warden',
           knight_archetype: 'lore_warden',
           crest_color: '#2CE5F2',
-          zone: 'event_ambush',
-          grid_pos: { x: 3, y: 1, zone: 'event_ambush' },
           system_prompt: 'Dry run on {{today}} with {{active_goals}}.',
-          monthly_budget_cents: 500,
         });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
+        const knightId = String(knight.id);
         cleanup.defer(async () => {
           await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
         });
 
-        const dryRes = await api.post(
-          `/api/agents/${encodeURIComponent(knightId)}/dispatch`,
-          {
-            dry_run: true,
-            input: 'Simulate YoutubeCrawlerSynced event',
-          },
-        );
-        expect(dryRes.ok).toBe(true);
-
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
-
-        const sandboxDom = await page.evaluate(() => {
-          const bodyText = document.body?.innerText || '';
-          const hpBars = document.querySelectorAll(
-            '[data-knight-part="hp-bar"], [data-testid*="hp-bar" i]',
-          );
-          return {
-            hasHpBars: hpBars.length > 0,
-            hasSandboxOrKnightText:
-              bodyText.includes('Sandbox Lore Warden') ||
-              /dry-run|sandbox|dispatch|hp/i.test(bodyText),
-          };
+        const dryRes = await api.post(`/api/agents/${encodeURIComponent(knightId)}/dispatch`, {
+          dry_run: true,
+          input: 'Simulate YoutubeCrawlerSynced event',
         });
-        expect(sandboxDom.hasHpBars).toBe(true);
-        expect(sandboxDom.hasSandboxOrKnightText).toBe(true);
+        // Dry runs stay synchronous: 200 with the finished run.
+        expect(dryRes.status).toBe(200);
+        const dryRun = dryRes.json?.run ?? dryRes.json;
+        expect(dryRun.is_dry_run).toBe(true);
+        expect(dryRun.status).toBe('completed');
+        expect(Number(dryRun.estimated_cost_usd)).toBe(0);
+        expect(JSON.stringify(dryRun.steps_trace)).not.toContain('{{today}}');
+
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        const card = guildCard(page, slug);
+        expect(await meterValue(card, 'budget-bar')).toBe(100);
+        expect(await meterValue(card, 'tokens-bar')).toBe(100);
+        await expect(card.locator('.guild-light')).toHaveAttribute('data-state', 'idle');
 
         const afterKnightRes = await api.get(`/api/agents/${encodeURIComponent(knightId)}`);
         expect(afterKnightRes.status).toBe(200);
         const knightObj = afterKnightRes.json?.data ?? afterKnightRes.json;
         expect(Number(knightObj.spent_month_cents ?? 0)).toBe(0);
+        expect(Number(knightObj.hp_pct)).toBe(100);
       } finally {
         await cleanup.runAll();
       }

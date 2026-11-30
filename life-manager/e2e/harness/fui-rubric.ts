@@ -997,7 +997,12 @@ export async function auditPixelatedSprites(
         const img = el as HTMLImageElement;
         const fw = explicitFrameW ? Number.parseFloat(explicitFrameW) : 0;
         const fh = explicitFrameH ? Number.parseFloat(explicitFrameH) : 0;
-        if (fw > 0 || fh > 0) {
+        // `object-fit: none` draws the image at its intrinsic size and crops it to the box: the
+        // pixels stay 1:1 whatever the box size (e.g. a 96×96 portrait cropped to 64×64).
+        const objectFitNone = window.getComputedStyle(img).objectFit === 'none';
+        if (objectFitNone) {
+          // 1x by construction.
+        } else if (fw > 0 || fh > 0) {
           const sx = fw > 0 ? rect.width / fw : null;
           const sy =
             fh > 0

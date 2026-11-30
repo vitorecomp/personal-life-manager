@@ -14,6 +14,13 @@ import {
   auditZeroBorderRadius,
   auditInteractiveFontFloor,
   auditPixelatedSprites,
+  createKnight,
+  guildKnight,
+  openGuildHall,
+  guildCard,
+  meterValue,
+  hallCanvasPaintedSamples,
+  pollUntil,
 } from '../../harness';
 
 function extractEntityId(record: Record<string, any> | null | undefined): string {
@@ -645,11 +652,11 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
   );
 
   // ===========================================================================
-  // Feature F26 — Agent Studio Isometric Knight Arena (/agents) (5 tests)
+  // Feature F26 — Agent Studio: the Guild hall (/agents) (5 tests)
   // ===========================================================================
 
   test(
-    '[T2][F26] blocks live dispatch on /agents when Knight monthly_budget_cents is 0 (HP = 0% circuit breaker)',
+    '[T2][F26] blocks live dispatch when a Knight\'s monthly budget is 0: BUDGET bar at 0%, resting card, 409 circuit breaker',
     { tag: ['@tier2', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -657,47 +664,40 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
       const slug = uniqueId('knight-ui-hp-zero');
 
       try {
-        const createRes = await api.post('/api/agents', {
+        const knight = await createKnight(api, {
           slug,
           name: 'Exhausted HP Knight',
-          archetype: 'vanguard',
           knight_archetype: 'vanguard',
           crest_color: '#F59E0B',
-          zone: 'cron_watchtower',
-          grid_pos: { x: 1, y: 1, zone: 'cron_watchtower' },
           system_prompt: 'Zero budget test.',
           monthly_budget_cents: 0,
         });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
+        const knightId = String(knight.id);
         cleanup.defer(async () => {
           await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
         });
 
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
+        const row = await guildKnight(api, knightId);
+        expect(Number(row?.budget_left_pct)).toBe(0);
+        expect(row?.is_paused).toBe(true);
 
-        const agentsDom = await page.evaluate(() => ({
-          hasSprites:
-            document.querySelectorAll('[data-fui="isometric-knight-sprite"], [data-archetype]')
-              .length > 0,
-        }));
-        expect(agentsDom.hasSprites).toBe(true);
-
-        const dispatchRes = await api.post(
-          `/api/agents/${encodeURIComponent(knightId)}/dispatch`,
-          {
-            dry_run: false,
-            input: 'Attempt live dispatch with 0 HP',
-          },
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        const card = guildCard(page, slug);
+        expect(await meterValue(card, 'budget-bar')).toBe(0);
+        await expect(card).toContainText('Resting (paused)');
+        await expect(page.getByTestId('guild-hall-roster').locator(`li[data-knight-id="${knightId}"]`)).toHaveAttribute(
+          'data-zone',
+          'barracks',
         );
 
-        const bodyStr = JSON.stringify(dispatchRes.json || {}).toLowerCase();
-        expect(
-          !dispatchRes.ok ||
-            bodyStr.includes('budget') ||
-            bodyStr.includes('blocked') ||
-            bodyStr.includes('failed'),
-        ).toBe(true);
+        const dispatchRes = await api.post(`/api/agents/${encodeURIComponent(knightId)}/dispatch`, {
+          dry_run: false,
+          input: 'Attempt live dispatch with 0 HP',
+        });
+        expect(dispatchRes.status).toBe(409);
+        expect(JSON.stringify(dispatchRes.json || {}).toLowerCase()).toMatch(/circuit breaker|budget/);
+        const runsRes = await api.get(`/api/agent-runs?agent_id=${encodeURIComponent(knightId)}`);
+        expect(unwrapList(runsRes, ['agent_runs', 'runs'])).toEqual([]);
       } finally {
         await cleanup.runAll();
       }
@@ -705,7 +705,7 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
   );
 
   test(
-    '[T2][F26] moving a Knight to standby_barracks on /agents pauses scheduled triggers and excludes from active queue',
+    '[T2][F26] pausing a Knight from its panel sends it to the barracks (quests wait) and resuming puts it back on duty',
     { tag: ['@tier2', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -713,46 +713,46 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
       const slug = uniqueId('knight-ui-barracks');
 
       try {
-        const createRes = await api.post('/api/agents', {
+        const knight = await createKnight(api, {
           slug,
           name: 'Standby Barracks Knight',
-          archetype: 'paladin',
-          knight_archetype: 'paladin',
-          crest_color: '#F87C18',
-          zone: 'cron_watchtower',
-          grid_pos: { x: 1, y: 1, zone: 'cron_watchtower' },
           system_prompt: 'Move to barracks.',
-          monthly_budget_cents: 500,
         });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
+        const knightId = String(knight.id);
         cleanup.defer(async () => {
           await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
         });
 
-        const moveRes = await api.put(`/api/agents/${encodeURIComponent(knightId)}`, {
-          zone: 'standby_barracks',
-          grid_pos: { x: 0, y: 0, zone: 'standby_barracks' },
-          status: 'paused',
-          enabled: false,
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        await guildCard(page, slug).click();
+        const panel = page.getByTestId('guild-knight-panel');
+        const toggle = panel.getByTestId('toggle-pause-knight-btn');
+        await expect(toggle).toContainText('PAUSE');
+        await toggle.click();
+        await expect(page.getByTestId('knights-status-banner')).toContainText('rests in the barracks');
+        await pollUntil(async () => (await guildKnight(api, knightId))?.is_paused, (p) => p === true, {
+          label: 'the knight to be paused',
         });
-        expect(moveRes.status).toBe(200);
+        await expect(toggle).toContainText('RESUME', { timeout: 15_000 });
+        await expect(guildCard(page, slug)).toContainText('Resting (paused)');
+        const pausedRes = await api.get(`/api/agents/${encodeURIComponent(knightId)}`);
+        expect((pausedRes.json?.data ?? pausedRes.json).enabled).toBe(false);
 
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
+        // A paused knight takes no live quest.
+        const refused = await api.post(`/api/agents/${encodeURIComponent(knightId)}/dispatch`, {
+          dry_run: false,
+          input: 'Scheduled cron while resting',
+        });
+        expect(refused.status).toBe(409);
+        expect(JSON.stringify(refused.json).toLowerCase()).toContain('paused');
 
-        const barracksDom = await page.evaluate(() => ({
-          hasSprites:
-            document.querySelectorAll('[data-fui="isometric-knight-sprite"], [data-archetype]')
-              .length > 0,
-          hasBarracksText: /barracks/i.test(document.body?.innerText || ''),
-        }));
-        expect(barracksDom.hasSprites).toBe(true);
-        expect(barracksDom.hasBarracksText).toBe(true);
-
-        const getRes = await api.get(`/api/agents/${encodeURIComponent(knightId)}`);
-        expect(getRes.status).toBe(200);
-        const getStr = JSON.stringify(getRes.json);
-        expect(getStr).toContain('standby_barracks');
+        await toggle.click();
+        await expect(page.getByTestId('knights-status-banner')).toContainText('back on duty');
+        await pollUntil(async () => (await guildKnight(api, knightId))?.is_paused, (p) => p === false, {
+          label: 'the knight to be back on duty',
+        });
+        await expect(toggle).toContainText('PAUSE', { timeout: 15_000 });
+        await expect(guildCard(page, slug)).not.toContainText('Resting (paused)');
       } finally {
         await cleanup.runAll();
       }
@@ -760,7 +760,7 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
   );
 
   test(
-    '[T2][F26] executes Knight Dry-Run Sandbox on /agents with zero database mutations across Tasks and HP spend',
+    '[T2][F26] executes Knight Dry-Run Sandbox with zero database mutations across Tasks and budget, and the card stays idle',
     { tag: ['@tier2', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
@@ -768,19 +768,14 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
       const slug = uniqueId('knight-zero-mutation');
 
       try {
-        const createRes = await api.post('/api/agents', {
+        const knight = await createKnight(api, {
           slug,
           name: 'Zero Mutation Sandbox Knight',
-          archetype: 'inquisitor',
           knight_archetype: 'inquisitor',
           crest_color: '#EB4511',
-          zone: 'mastermind_council',
-          grid_pos: { x: 2, y: 2, zone: 'mastermind_council' },
           system_prompt: 'Sandbox test on {{today}}.',
-          monthly_budget_cents: 500,
         });
-        expect(createRes.ok).toBe(true);
-        const knightId = extractEntityId(createRes.json);
+        const knightId = String(knight.id);
         cleanup.defer(async () => {
           await api.delete(`/api/agents/${encodeURIComponent(knightId)}`);
         });
@@ -788,23 +783,15 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
         const tasksBeforeRes = await api.get('/api/tasks');
         const tasksBeforeCount = unwrapList(tasksBeforeRes, ['tasks']).length;
 
-        await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
-
-        const arenaDom = await page.evaluate(() => ({
-          hasSprites:
-            document.querySelectorAll('[data-fui="isometric-knight-sprite"], [data-archetype]')
-              .length > 0,
-        }));
-        expect(arenaDom.hasSprites).toBe(true);
-
-        const dryRes = await api.post(
-          `/api/agents/${encodeURIComponent(knightId)}/dispatch`,
-          {
-            dry_run: true,
-            input: 'Simulate task triage without mutating DB',
-          },
-        );
-        expect(dryRes.ok).toBe(true);
+        const dryRes = await api.post(`/api/agents/${encodeURIComponent(knightId)}/dispatch`, {
+          dry_run: true,
+          input: 'Simulate task triage without mutating DB',
+          tool_call: { name: 'todos_create_task', arguments: { title: 'should never exist' } },
+        });
+        expect(dryRes.status).toBe(200);
+        const dryRun = dryRes.json?.run ?? dryRes.json;
+        expect(dryRun.is_dry_run).toBe(true);
+        expect(JSON.stringify(dryRun.steps_trace)).toContain('"mutated_db":false');
 
         const tasksAfterRes = await api.get('/api/tasks');
         const tasksAfterCount = unwrapList(tasksAfterRes, ['tasks']).length;
@@ -813,6 +800,13 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
         const knightAfterRes = await api.get(`/api/agents/${encodeURIComponent(knightId)}`);
         const knightAfter = knightAfterRes.json?.data ?? knightAfterRes.json;
         expect(Number(knightAfter.spent_month_cents ?? 0)).toBe(0);
+        expect((await api.get('/api/quests')).json.some?.((q: any) => q.agent_id === knightId) ?? false).toBe(false);
+
+        await openGuildHall(page, E2E_URLS.baseUrl);
+        const card = guildCard(page, slug);
+        await expect(card.locator('.guild-light')).toHaveAttribute('data-state', 'idle');
+        expect(await meterValue(card, 'budget-bar')).toBe(100);
+        expect(await meterValue(card, 'tokens-bar')).toBe(100);
       } finally {
         await cleanup.runAll();
       }
@@ -820,19 +814,38 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
   );
 
   test(
-    '[T2][F26] rejects invalid Knight Forge payloads with empty name or negative budget with 400 or 422',
+    '[T2][F26] rejects invalid Knight Forge input in the forge (empty name, bad crest, negative budget) and on POST /api/agents with 400 or 422',
     { tag: ['@tier2', '@F26'] },
     async ({ page }) => {
       const api = createApiClient();
+      const agentsBefore = unwrapList((await api.get('/api/agents')).json, ['agents']).length;
 
-      await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
+      await openGuildHall(page, E2E_URLS.baseUrl);
+      await page.getByTestId('forge-knight-btn').click();
+      const forge = page.getByTestId('knight-forge-modal');
+      await expect(forge).toBeVisible();
+      await forge.getByTestId('forge-name-input').fill('   ');
+      await forge.getByTestId('forge-crest-input').fill('orange');
+      await forge.getByTestId('forge-submit-btn').click();
+      const errors = forge.getByTestId('forge-validation-error');
+      await expect(errors).toBeVisible();
+      await expect(errors).toContainText('Name is required');
+      await expect(errors).toContainText('Crest colour');
 
-      const arenaDom = await page.evaluate(() => ({
-        hasSprites:
-          document.querySelectorAll('[data-fui="isometric-knight-sprite"], [data-archetype]')
-            .length > 0,
-      }));
-      expect(arenaDom.hasSprites).toBe(true);
+      // A negative budget never leaves the form: the number field's constraint (min 0) holds it.
+      await forge.getByTestId('forge-name-input').fill('Negative Budget Knight');
+      await forge.getByTestId('forge-crest-input').fill('#F87C18');
+      await forge.getByTestId('forge-budget-input').fill('-5');
+      await forge.getByTestId('forge-submit-btn').click();
+      expect(
+        await forge
+          .getByTestId('forge-budget-input')
+          .evaluate((el) => (el as HTMLInputElement).validity.rangeUnderflow),
+      ).toBe(true);
+      await expect(forge).toBeVisible();
+      await forge.getByTestId('forge-cancel-btn').click();
+      await expect(forge).toHaveCount(0);
+      expect(unwrapList((await api.get('/api/agents')).json, ['agents']).length).toBe(agentsBefore);
 
       const emptyNameRes = await api.post('/api/agents', {
         slug: '',
@@ -857,18 +870,32 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for Loaders, S
   );
 
   test(
-    '[T2][F26] enforces 0px border-radius and pixelated sprite rendering across /agents after viewport resize',
+    '[T2][F26] enforces 0px border-radius and pixelated sprite rendering across /agents after viewport resize, and the hall canvas follows the resize',
     { tag: ['@tier2', '@F26'] },
     async ({ page }) => {
       await page.setViewportSize({ width: 1600, height: 960 });
-      await waitForAppReady(page, `${E2E_URLS.baseUrl}/agents`);
+      await openGuildHall(page, E2E_URLS.baseUrl);
+      const wide = await pollUntil(() => hallCanvasPaintedSamples(page), (c) => c.painted > 0, {
+        label: 'the hall canvas to be painted',
+      });
 
       const radiusAudit1 = await auditZeroBorderRadius(page);
       expect(radiusAudit1.violations).toEqual([]);
 
       await page.setViewportSize({ width: 1280, height: 800 });
+      const narrow = await pollUntil(
+        () => hallCanvasPaintedSamples(page),
+        (c) => c.painted > 0 && c.width !== wide.width,
+        { label: 'the hall canvas to follow the resize' },
+      );
+      expect(narrow.width).toBeLessThan(wide.width);
       const radiusAudit2 = await auditZeroBorderRadius(page);
       expect(radiusAudit2.violations).toEqual([]);
+
+      const rendering = await page
+        .getByTestId('guild-hall-canvas')
+        .evaluate((el) => getComputedStyle(el).imageRendering);
+      expect(['pixelated', 'crisp-edges']).toContain(rendering);
 
       const spriteAudit = await auditPixelatedSprites(page);
       expect(spriteAudit.spriteCount).toBeGreaterThan(0);

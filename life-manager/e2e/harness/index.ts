@@ -12,6 +12,8 @@ export {
   isHarnessOwnedVaultRoot,
   ensureRunFixtureEnv,
   buildDefaultBackendEnv,
+  E2E_SHARED_MCP_TOKEN,
+  resolveE2eHermesProfilesDir,
   ensureStackReady,
   stopManagedStack,
   withIsolatedBackend,
@@ -54,6 +56,9 @@ export {
   type MockHermesGatewayOptions,
   type RecordedGatewayRequest,
   type MockHermesGatewayHandle,
+  type MockGatewayRun,
+  type MockRunScenario,
+  type MockGatewaySessionMessage,
 } from './mock-hermes-gateway';
 
 export {
@@ -86,3 +91,22 @@ export {
   type ApertureLogoAuditResult,
   type BlueprintCorridorsAuditResult,
 } from './fui-rubric';
+
+export {
+  GUILD_HALL_AREAS,
+  GUILD_POLICY_DOMAINS,
+  TERMINAL_RUN_STATUSES,
+  pollUntil,
+  createKnight,
+  getAgentRun,
+  listKnightRuns,
+  waitForRunStatus,
+  waitForKnightRun,
+  getGuildState,
+  guildKnight,
+  listQuests,
+  openGuildHall,
+  guildCard,
+  meterValue,
+  hallCanvasPaintedSamples,
+} from './guild-helpers';

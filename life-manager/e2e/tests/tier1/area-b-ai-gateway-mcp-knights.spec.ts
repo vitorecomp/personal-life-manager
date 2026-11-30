@@ -951,7 +951,7 @@ test.describe('Tier 1 — Area B: AI Gateway, /mcp Autonomy & Agent Studio Knigh
   );
 
   test(
-    '[T1][F12] dispatches a live Knight run against startMockHermesGateway, recording agent_runs and updating EP/HP metrics',
+    '[T1][F12] dispatches a live Knight run as an async gateway run (202 admission, SSE follower) recording agent_runs usage and EP/HP telemetry',
     { tag: ['@tier1', '@F12'] },
     async () => {
       const mockGw = await startMockHermesGateway({
@@ -973,10 +973,7 @@ test.describe('Tier 1 — Area B: AI Gateway, /mcp Autonomy & Agent Studio Knigh
                 archetype: 'paladin',
                 knight_archetype: 'paladin',
                 crest_color: '#F87C18',
-                zone: 'cron_watchtower',
-                grid_pos: { x: 1, y: 2, zone: 'cron_watchtower' },
                 system_prompt: 'Execute morning operational pulse on {{today}}.',
-                max_tokens_per_run: 10000,
                 model_config: {
                   model: 'nousresearch/hermes-3-llama-3.1-70b',
                   thinking_effort: 'medium',
@@ -999,21 +996,46 @@ test.describe('Tier 1 — Area B: AI Gateway, /mcp Autonomy & Agent Studio Knigh
                   input: 'Generate Morning Pulse',
                 },
               );
-              expect(dispatchRes.ok).toBe(true);
-
-              const runObj = dispatchRes.json?.run ?? dispatchRes.json?.data ?? dispatchRes.json;
+              // Started right away (the gateway has room): 200 with the run, still in flight.
+              expect(dispatchRes.status).toBe(200);
+              const runObj = dispatchRes.json?.run ?? dispatchRes.json;
               const runId = extractEntityId(runObj);
               expect(runId.length).toBeGreaterThan(0);
+              expect(['queued', 'running']).toContain(String(runObj.status));
+              expect(String(runObj.gateway_run_id ?? '')).toMatch(/^run_/);
+              expect(runObj.quest_id).toBeTruthy();
 
-              expect(mockGw.requests.length).toBeGreaterThanOrEqual(1);
+              // The admission carried the rendered SOUL, the knight's memory scope and the quest key.
+              // Only this knight's admissions (the shared e2e database may hold other knights' quests).
+              const admission = mockGw.requestsTo('POST', '/v1/runs').find((r) => r.sessionKey === `knight-${slug}`)!;
+              expect(admission).toBeDefined();
+              expect(admission.sessionKey).toBe(`knight-${slug}`);
+              expect(String(admission.idempotencyKey ?? '')).toMatch(/^quest-/);
+              expect(admission.body.input).toBe('Generate Morning Pulse');
+              expect(String(admission.body.instructions)).toContain(new Date().toISOString().slice(0, 10));
+              expect(String(admission.body.instructions)).not.toContain('{{today}}');
 
-              const runDetailRes = await isoApi.get(
-                `/api/agent-runs/${encodeURIComponent(runId)}`,
-              );
-              expect(runDetailRes.status).toBe(200);
-              const detail = runDetailRes.json?.data ?? runDetailRes.json;
+              // The follower mirrors the run's events until run.completed.
+              let detail: Record<string, any> = {};
+              const deadline = Date.now() + 20_000;
+              while (Date.now() < deadline) {
+                const runDetailRes = await isoApi.get(`/api/agent-runs/${encodeURIComponent(runId)}`);
+                expect(runDetailRes.status).toBe(200);
+                detail = runDetailRes.json?.data ?? runDetailRes.json;
+                if (['completed', 'failed', 'cancelled', 'interrupted'].includes(String(detail.status))) break;
+                await new Promise((r) => setTimeout(r, 150));
+              }
               expect(String(detail.agent_id)).toBe(knightId);
-              expect(['succeeded', 'completed']).toContain(String(detail.status));
+              expect(String(detail.status)).toBe('completed');
+              expect(detail.output_text).toBe('Sir Chronos morning pulse complete.');
+              expect(Number(detail.input_tokens)).toBe(1200);
+              expect(Number(detail.output_tokens)).toBe(300);
+              expect(Number(detail.estimated_cost_usd)).toBeGreaterThan(0);
+              expect(detail.gateway_session_id).toBe(mockGw.getRun(String(runObj.gateway_run_id))?.sessionId);
+              const trace = JSON.stringify(detail.steps_trace);
+              expect(trace).toContain('tool_started');
+              expect(trace).toContain('run_completed');
+              expect(mockGw.requestsTo('GET', `/v1/runs/${runObj.gateway_run_id}/events`).length).toBeGreaterThan(0);
 
               const listRunsRes = await isoApi.get('/api/agent-runs');
               expect(listRunsRes.status).toBe(200);
@@ -1022,6 +1044,12 @@ test.describe('Tier 1 — Area B: AI Gateway, /mcp Autonomy & Agent Studio Knigh
                 'runs',
               ]);
               expect(allRuns.some((r) => extractEntityId(r) === runId)).toBe(true);
+
+              // EP (tokens) and HP (budget) telemetry moved.
+              const knightRes = await isoApi.get(`/api/agents/${encodeURIComponent(knightId)}`);
+              const knight = knightRes.json?.data ?? knightRes.json;
+              expect(Number(knight.ep_used_tokens)).toBeGreaterThanOrEqual(1500);
+              expect(Number(knight.ep_pct)).toBeLessThan(100);
             } finally {
               await isoCleanup.runAll();
             }

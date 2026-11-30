@@ -22,6 +22,8 @@ import {
   startMockHttpServer,
   waitForAppReady,
   auditZeroBorderRadius,
+  E2E_SHARED_MCP_TOKEN,
+  waitForRunStatus,
 } from '../../harness';
 
 function makeUuidV7(): string {
@@ -730,7 +732,7 @@ test.describe('Tier 3 Pairwise — Infra, Auth, Delta Sync, Gateway & MCP Autono
   );
 
   test(
-    '[T3-10][F09][F12][F26] Agent Studio Knight dispatch forwarding X-Hermes-Session-Key and rendered SOUL.md template variables to /v1/runs with HP/EP telemetry',
+    '[T3-10][F09][F12][F26] Agent Studio Knight dispatch forwarding X-Hermes-Session-Key and rendered SOUL.md template variables to /v1/runs, following the run events (MCP tool call via the shared identity) into HP/EP telemetry',
     { tag: ['@tier3', '@F09', '@F12', '@F26'] },
     async () => {
       const cleanup = new CleanupRegistry();
@@ -742,9 +744,18 @@ test.describe('Tier 3 Pairwise — Infra, Auth, Delta Sync, Gateway & MCP Autono
       try {
         await withIsolatedBackend(
           { HERMES_GATEWAY_URL: gateway.baseV1Url },
-          async ({ baseUrl }) => {
+          async ({ baseUrl, mcpUrl }) => {
             const api = createApiClient(baseUrl);
             const knightSlug = uniqueId('paladin-t3-10');
+            // The run's tool call reaches the app's /mcp as the main Hermes profile would.
+            gateway.setOptions({
+              triggerMcpCall: {
+                mcpUrl,
+                toolName: 'todos_list_tasks',
+                args: {},
+                bearerToken: E2E_SHARED_MCP_TOKEN,
+              },
+            });
 
             const createRes = await api.post('/api/agents', {
               slug: knightSlug,
@@ -775,28 +786,49 @@ test.describe('Tier 3 Pairwise — Infra, Auth, Delta Sync, Gateway & MCP Autono
               await api.delete(`/api/agents/${knightId}`);
             });
 
+            // Admitted right away: 200 with the in-flight run (the gateway answered 202).
             const dispatchRes = await api.post(`/api/agents/${knightId}/dispatch`, {
               dry_run: false,
             });
-            expect([200, 201]).toContain(dispatchRes.status);
+            expect(dispatchRes.status).toBe(200);
+            const run = dispatchRes.json?.run ?? dispatchRes.json;
+            expect(['queued', 'running']).toContain(run.status);
 
+            const admission = gateway
+              .requestsTo('POST', '/v1/runs')
+              .find((r) => r.sessionKey === `knight-${knightSlug}`)!;
+            expect(admission).toBeDefined();
+            expect(admission.sessionKey).toBe(`knight-${knightSlug}`);
+            expect(admission.body.model).toBe('nousresearch/hermes-3-llama-3.1-70b');
             const todayPrefix = new Date().toISOString().slice(0, 10);
-            const runBodyText = JSON.stringify(dispatchRes.json) + JSON.stringify(gateway.requests);
-            expect(runBodyText).toContain(todayPrefix);
-            expect(dispatchRes.json?.rendered_prompt ?? '').not.toContain('{{today}}');
+            const instructions = String(admission.body.instructions ?? '');
+            expect(instructions).toContain(todayPrefix);
+            expect(instructions).not.toContain('{{today}}');
+            expect(instructions).not.toContain('{{active_goals}}');
+            expect(instructions).not.toContain('{{portfolio_summary}}');
+            // No input given: the knight carries out its standing orders.
+            expect(String(admission.body.input)).toContain('standing orders');
+
+            const done = await waitForRunStatus(api, run.id, ['completed'], 30_000);
+            expect(done.output_text).toBe('Knight Paladin dispatch completed tactical sweep.');
+            expect(Number(done.input_tokens)).toBe(1200);
+            expect(Number(done.output_tokens)).toBe(300);
+            const trace = JSON.stringify(done.steps_trace);
+            expect(trace).toContain('mcp__plm__todos_list_tasks');
+            expect(trace).toContain('Calling Todos');
 
             const runsRes = await api.get(`/api/agent-runs?agent_id=${knightId}`);
             expect(runsRes.status).toBe(200);
             const runs = unwrapList(runsRes);
-            const knightRun = runs.find((r: any) => r.agent_id === knightId) ?? runs[0];
-            expect(knightRun).toBeTruthy();
-            expect(Number(knightRun.input_tokens ?? -1)).toBeGreaterThanOrEqual(0);
-            expect(Number(knightRun.output_tokens ?? -1)).toBeGreaterThanOrEqual(0);
+            const knightRun = runs.find((r: any) => r.id === run.id);
+            expect(knightRun?.status).toBe('completed');
 
             const knightAfterRes = await api.get(`/api/agents/${knightId}`);
             expect(knightAfterRes.status).toBe(200);
             const knightAfter = knightAfterRes.json?.agent ?? knightAfterRes.json;
             expect(Number(knightAfter.monthly_budget_cents)).toBe(500);
+            expect(Number(knightAfter.ep_used_tokens)).toBeGreaterThanOrEqual(1500);
+            expect(Number(knightAfter.hp_pct)).toBeLessThanOrEqual(100);
           },
         );
       } finally {

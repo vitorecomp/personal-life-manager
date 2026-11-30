@@ -872,6 +872,35 @@ test.describe('Tier 2 — Area B: Boundary, Negative & Resilience for AI Gateway
 
             expect(dispatchRes.status).toBeLessThan(500);
             expect(dispatchRes.ok).toBe(true);
+            // No run starts while the gateway is unreachable: the quest is accepted (202) and waits
+            // on the board with the gateway error, retried with backoff by the dispatcher.
+            expect(dispatchRes.status).toBe(202);
+            expect(dispatchRes.json?.run ?? null).toBeNull();
+            const quest = dispatchRes.json?.quest;
+            expect(quest?.status).toBe('queued');
+            expect(String(quest?.agent_id)).toBe(knightId);
+            expect(Number(quest?.attempts)).toBeGreaterThanOrEqual(1);
+            expect(String(quest?.last_error ?? '')).not.toBe('');
+            expect(quest?.next_attempt_at).toBeTruthy();
+
+            const runsRes = await isoApi.get(`/api/agent-runs?agent_id=${encodeURIComponent(knightId)}`);
+            expect(runsRes.status).toBe(200);
+            expect(unwrapList(runsRes, ['agent_runs', 'runs'])).toEqual([]);
+
+            const stateRes = await isoApi.get('/api/guild/state');
+            expect(stateRes.status).toBe(200);
+            expect(stateRes.json.gateway_online).toBe(false);
+            const guildKnightRow = stateRes.json.knights.find((k: any) => String(k.id) === knightId);
+            expect(guildKnightRow?.state).toBe('queued');
+            expect(stateRes.json.queue.some((q: any) => q.id === quest.id)).toBe(true);
+
+            // Dry runs never need the gateway.
+            const dryRes = await isoApi.post(`/api/agents/${encodeURIComponent(knightId)}/dispatch`, {
+              dry_run: true,
+              input: 'Offline dry run',
+            });
+            expect(dryRes.status).toBe(200);
+            expect((dryRes.json?.run ?? dryRes.json).status).toBe('completed');
           } finally {
             await isoCleanup.runAll();
           }

@@ -1,0 +1,11 @@
+Using the attached illustration only as the character and style reference, draw the same character again as a new, clean portrait for an animated avatar.
+
+Character (keep exactly as in the reference): a young-looking elf mage girl with long, straight, pale lavender-silver hair tied into two long twin tails high on the back of the head with small red hair ties, straight bangs that stop above the eyes, long pointed elf ears, long red drop earrings, large teal-green eyes, pale skin. Outfit: the same white high-collared mage coat with gold trim, a small red gem at the collar, and the dark undershirt visible at the neck.
+
+Framing and pose: head-and-shoulders bust, from a little above the top of the head down to mid-chest. She faces the viewer straight on (front view, not three-quarter), head upright and level, looking directly at the viewer. Neutral, calm expression, eyes fully open, mouth closed. Arms relaxed at her sides and out of frame. Nothing in front of the face: bangs, hands and hair must not cover the eyes, the mouth or the face outline. Both twin tails hang down clearly visible behind and beside both shoulders. Both ears fully visible. The head is centred horizontally, in the upper half of the image, with a clear margin of empty background above the hair and on both sides.
+
+Style: the same anime art style as the reference: clean, crisp line art, flat cel shading with soft two-tone shadows, the same colours. High detail on the eyes.
+
+Background: one plain, flat, solid pure green colour (#00FF00) filling the whole background, with no gradient, no shadow, no texture, no ink splashes, no text, no frame and no other objects. The character's own colours must not contain this green.
+
+Output: a square image.

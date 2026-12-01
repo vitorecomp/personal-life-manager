@@ -1,0 +1,5 @@
+An abstract Japanese ink-splash poster background, inspired by the attached illustration's background only (ignore the character entirely, draw no person): bold dry-brush calligraphy-like strokes, round paint splatters with drips, a few long white dry-brush streaks slashing diagonally, and small ink dots.
+
+Colours: only three flat colours: deep black (#08080B) as the ground covering most of the image, bright orange (#F87C18) for the splatters and some strokes, and off-white (#F6F6F4) for a few streaks and dots. No gradients, no other colours, no texture noise.
+
+Composition: dense and dramatic near the left and right edges and the corners, calm and mostly empty black in the centre and the lower middle (a character will be placed there). No text, no letters, no kanji, no symbols, no frame, no people.

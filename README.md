@@ -281,6 +281,12 @@ re-pixelate with other settings for free (the raw AI images are kept). Only appr
 worn; pick one in the forge. A failed job gives its credit back; `NANOBANANA_DAILY_LIMIT` still caps
 the generations per day.
 
+## 💹 Finance: real prices and your portfolio
+
+The finance service keeps real market data: daily and 15-minute candles, dividends and splits from Yahoo Finance for B3 stocks and FIIs, US stocks and ETFs, crypto (in the currency you trade it in), the dollar rate, IBOVESPA and the S&P 500; CDI and IPCA from the Banco Central; Tesouro Direto prices from Tesouro Transparente. It refreshes every 15 minutes during trading hours (the refresh button forces it). Your holdings come from a transactions ledger: import the **B3 Investor Area** exports (Negociação and Movimentação, XLSX or CSV), fill the **template** (DOWNLOAD TEMPLATE) for US stocks, crypto and other brokers, or add trades by hand; every import shows a preview first, skips duplicates and can be undone. Bank fixed income (CDB, LCI, LCA) grows from the yield you enter (% of CDI, IPCA + X% or fixed), and your statement's value can override it.
+
+`/finance/portfolio` shows your portfolio as value candles with what you invested, your time-weighted return against IBOVESPA, S&P 500, CDI and IPCA, profit and loss per position (cost at each trade date's dollar rate), allocation drift against your targets, and the ledger. Stock Cycle charts any asset or basket with volume, moving averages and dividend/split markers. Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/). To turn a feed off, set its URL (`MARKET_DATA_URL`, `BCB_SGS_URL`, `TESOURO_PRICES_URL`) to empty in `.env`.
+
 ## 🧝 Frieren (Cmd+J)
 
 `Cmd+J` (or `[FRIEREN // CMD+J]`) opens the companion popup. Its top is a stage where Frieren is an animated **mesh avatar** (made with [mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio), played by `mesh-avatar-react`, WebGL2): she breathes, blinks, looks around and follows your pointer; looks at the input while you type; half-closes her eyes and looks up while Hermes thinks; moves her lips while the answer streams; smiles when a task gets done or an action succeeds; looks worried while an urgent nudge is open; is surprised when an approval arrives; and dozes off after five quiet minutes. With reduced motion she only breathes, blinks and changes expression. Without WebGL2 the pixel portrait stays. The avatar, its backdrop and how they were made are in `life-manager/packages/ui/src/assets/frieren-mesh/`.

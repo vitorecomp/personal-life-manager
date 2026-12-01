@@ -12,6 +12,7 @@
     },
     "./styles.css": "./src/styles.css",
     "./sprites/*": "./src/assets/sprites/*",
+    "./frieren-mesh/*": "./src/assets/frieren-mesh/*",
     "./*": "./src/*"
   },
   "scripts": {

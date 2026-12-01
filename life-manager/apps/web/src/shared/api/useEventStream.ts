@@ -82,6 +82,32 @@ export function recordGalleryJobUpdate(queryClient: QueryClient, data: Record<st
   }
 }
 
+/** Receives every stream event after the stream has refreshed the matching queries. */
+export type EventStreamListener = (type: string, data: Record<string, unknown> | null) => void;
+
+const eventStreamListeners = new Set<EventStreamListener>();
+
+/**
+ * Lets a feature react to the stream's events themselves (the Frieren popup smiles when a task is
+ * done), not only to the queries they refresh. Returns the unsubscribe function.
+ */
+export function subscribeToEventStream(listener: EventStreamListener): () => void {
+  eventStreamListeners.add(listener);
+  return () => {
+    eventStreamListeners.delete(listener);
+  };
+}
+
+function notifyEventStreamListeners(type: string, data: Record<string, unknown> | null): void {
+  for (const listener of eventStreamListeners) {
+    try {
+      listener(type, data);
+    } catch {
+      // A listener's failure must not break the stream.
+    }
+  }
+}
+
 export function useEventStream(): void {
   const queryClient = useQueryClient();
 
@@ -262,11 +288,13 @@ export function useEventStream(): void {
         // A character generation job moved: patch its progress, refresh the gallery when it ends.
         if (parsedType === 'gallery_job_updated') {
           recordGalleryJobUpdate(queryClient, parsedData ?? {});
+          notifyEventStreamListeners(parsedType, parsedData);
           return;
         }
         // Tool calls and messages of a running knight: only the guild bubbles change, nothing to refetch.
         if (parsedType === 'knight_run_activity') {
           if (parsedData) recordKnightActivity(queryClient, parsedData);
+          notifyEventStreamListeners(parsedType, parsedData);
           return;
         }
         if (parsedType === 'knight_run_updated' && parsedData) {
@@ -292,6 +320,7 @@ export function useEventStream(): void {
           });
         }
         handleInvalidateAll(parsedType);
+        notifyEventStreamListeners(parsedType, parsedData);
       };
       source.addEventListener(name, fn as EventListener);
       listeners.push({ name, fn });

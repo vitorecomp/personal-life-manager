@@ -208,6 +208,13 @@ export function useEventStream(): void {
         queryClient.invalidateQueries({ queryKey: ['finance-monthly-plans'] });
         queryClient.invalidateQueries({ queryKey: ['finance-candles'] });
         queryClient.invalidateQueries({ queryKey: ['finance-snapshots'] });
+        // Market data, ledger and portfolio views (`features/finance/financeQueries.ts`).
+        queryClient.invalidateQueries({ queryKey: ['finance-market-candles'] });
+        queryClient.invalidateQueries({ queryKey: ['finance-positions'] });
+        queryClient.invalidateQueries({ queryKey: ['finance-portfolio-history'] });
+        queryClient.invalidateQueries({ queryKey: ['finance-allocation-history'] });
+        queryClient.invalidateQueries({ queryKey: ['finance-transactions'] });
+        queryClient.invalidateQueries({ queryKey: ['finance-imports'] });
         queryClient.invalidateQueries({ queryKey: ['goals'] });
         queryClient.invalidateQueries({ queryKey: ['goals-blueprint'] });
         queryClient.invalidateQueries({ queryKey: ['dashboards'] });
@@ -236,6 +243,8 @@ export function useEventStream(): void {
       'routine_logged',
       'youtube_crawler_synced',
       'portfolio_price_alert',
+      // Market data refreshed, ledger changed or a file imported (`reason`: market_refresh | ledger | import).
+      'portfolio_updated',
       'goal_pace_at_risk',
       'knight_run_updated',
       'knight_run_activity',

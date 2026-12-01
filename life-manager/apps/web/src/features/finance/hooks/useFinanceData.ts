@@ -35,6 +35,7 @@ import {
   type MonthlyBarRangeKey,
   type PortfolioAsset,
 } from '../api';
+import { EMPTY_FIXED_INCOME, fixedIncomePayload, type FixedIncomeValues } from '../components/FixedIncomeFields';
 
 /**
  * State, queries, mutations and derived values of the Finance Operator page (`/finance`): the
@@ -67,6 +68,7 @@ export function useFinanceData() {
   const [assetAlertLowCents, setAssetAlertLowCents] = useState<string>('');
   const [assetAlertHighCents, setAssetAlertHighCents] = useState<string>('');
   const [assetThesisMd, setAssetThesisMd] = useState<string>('');
+  const [assetFixedIncome, setAssetFixedIncome] = useState<FixedIncomeValues>(EMPTY_FIXED_INCOME);
 
   // Selected Asset Thesis & Alert Drawer state
   const [drawerThesisMd, setDrawerThesisMd] = useState<string>('');
@@ -96,7 +98,7 @@ export function useFinanceData() {
   const [lastQuoteSource, setLastQuoteSource] = useState<string>('cached');
 
   // Queries
-  const { data: assets = [] } = useQuery({
+  const { data: assets = [], isFetched: assetsLoaded } = useQuery({
     queryKey: ['finance-assets'],
     queryFn: async () => {
       try {
@@ -155,6 +157,8 @@ export function useFinanceData() {
     () => assets.filter((a) => a && a.in_portfolio),
     [assets],
   );
+  /** No assets at all (after the first load): the page shows the import / add empty state. */
+  const hasNoAssets = assetsLoaded && assets.length === 0;
   const watchlist = useMemo(
     () => assets.filter((a) => a && !a.in_portfolio),
     [assets],
@@ -246,6 +250,9 @@ export function useFinanceData() {
     }
     return true;
   }, [candlesResponse?.quote_source, resolvedSelectedAsset?.quote_source]);
+
+  /** Where the selected asset's candles came from (`yahoo`, `synthetic_fallback`, …). */
+  const candleSource = candlesResponse?.source ?? null;
 
   const fxUsdBrl = useMemo(
     () => Math.max(0.01, safeFiniteNumber(allocation?.fx_usd_brl, 5.0)),
@@ -374,6 +381,9 @@ export function useFinanceData() {
         alert_low_cents: alertLow,
         alert_high_cents: alertHigh,
         thesis_md: assetThesisMd,
+        ...(assetClass === 'br_fixed_income'
+          ? fixedIncomePayload(assetFixedIncome)
+          : { fi_index: null, fi_rate_pct: null, fi_start_date: null, fi_maturity_date: null }),
       };
 
       if (editingAssetId) {
@@ -528,6 +538,12 @@ export function useFinanceData() {
     setAssetAlertLowCents(asset.alert_low_cents !== null ? String(asset.alert_low_cents) : '');
     setAssetAlertHighCents(asset.alert_high_cents !== null ? String(asset.alert_high_cents) : '');
     setAssetThesisMd(asset.thesis_md ?? '');
+    setAssetFixedIncome({
+      fi_index: asset.fi_index ?? '',
+      fi_rate_pct: asset.fi_rate_pct ?? '',
+      fi_start_date: asset.fi_start_date ?? '',
+      fi_maturity_date: asset.fi_maturity_date ?? '',
+    });
     setShowAssetForm(true);
   };
 
@@ -645,6 +661,8 @@ export function useFinanceData() {
     setAssetAlertLowCents,
     assetAlertHighCents,
     setAssetAlertHighCents,
+    assetFixedIncome,
+    setAssetFixedIncome,
     drawerThesisMd,
     setDrawerThesisMd,
     drawerAlertLowCents,
@@ -678,8 +696,11 @@ export function useFinanceData() {
     snapshots,
     holdings,
     watchlist,
+    assets,
+    hasNoAssets,
     resolvedSelectedAsset,
     candleData,
+    candleSource,
     isSelectedQuoteCached,
     fxUsdBrl,
     totalBrlCents,

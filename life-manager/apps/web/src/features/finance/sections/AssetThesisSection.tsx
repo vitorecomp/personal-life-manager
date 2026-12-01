@@ -1,4 +1,5 @@
 import { CandlestickChart, FuiBadge, FUI_TOKENS } from '@hermes/ui';
+import { formatCandleSourceTag } from '../api';
 import { INPUT_STYLE, PRIMARY_BUTTON_STYLE } from '../financeStyles';
 import type { FinanceData } from '../hooks/useFinanceData';
 
@@ -14,6 +15,7 @@ type AssetThesisSectionProps = Pick<
   | 'setDrawerAlertHighCents'
   | 'resolvedSelectedAsset'
   | 'candleData'
+  | 'candleSource'
   | 'isSelectedQuoteCached'
   | 'handleSaveThesisAndAlerts'
 >;
@@ -30,11 +32,19 @@ export function AssetThesisSection({
   setDrawerAlertHighCents,
   resolvedSelectedAsset,
   candleData,
+  candleSource,
   isSelectedQuoteCached,
   handleSaveThesisAndAlerts,
 }: AssetThesisSectionProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', borderRadius: '0px' }}>
+      {candleSource && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', borderRadius: '0px' }}>
+          <FuiBadge tone={candleSource.includes('synthetic') ? 'amber' : 'cyan'}>
+            <span data-testid="finance-candle-source-tag">{formatCandleSourceTag(candleSource)}</span>
+          </FuiBadge>
+        </div>
+      )}
       <CandlestickChart
         symbol={resolvedSelectedAsset?.symbol || 'NO_ASSETS'}
         name={resolvedSelectedAsset?.name}

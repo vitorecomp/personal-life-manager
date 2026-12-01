@@ -2067,15 +2067,48 @@ describe('Personal Life Manager Web SPA — Sub-Milestone M4A (F23, F24, F27)', 
     expect(deleteCalls).toContain('w-beta');
   });
 
-  it('[F43/F44/M9] exposes Finance sub-items ("Retirement" and "Stock Cycle") in NAV_ITEMS and sidebar, routing to FinanceView and StockCycleView', async () => {
+  it('[F43/F44/M9] exposes Finance sub-items ("Retirement", "Stock Cycle" and "Portfolio") in NAV_ITEMS and sidebar, routing to FinanceView, StockCycleView and PortfolioView', async () => {
     const financeItem = NAV_ITEMS.find((item) => item.id === 'finance' || item.path === '/finance');
     expect(financeItem).toBeTruthy();
     expect(financeItem?.subItems).toEqual(FINANCE_SUB_ITEMS);
-    expect(financeItem?.subItems?.map((s) => s.label)).toEqual(['Retirement', 'Stock Cycle']);
+    expect(financeItem?.subItems?.map((s) => s.label)).toEqual(['Retirement', 'Stock Cycle', 'Portfolio']);
     expect(financeItem?.subItems?.map((s) => s.path)).toEqual([
       '/finance/retirement',
       '/finance/stock-cycle',
+      '/finance/portfolio',
     ]);
+
+    // The roster comes from the user's assets (no sample roster in the app any more).
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith('/api/finance/assets')) {
+        return new Response(
+          JSON.stringify([
+            { id: '01932a00-0000-7000-8000-000000000a01', symbol: 'PETR4', name: 'Petrobras PN', asset_class: 'br_equity', currency: 'BRL', in_portfolio: true, quantity: '100' },
+            { id: '01932a00-0000-7000-8000-000000000a02', symbol: 'WEGE3', name: 'WEG ON', asset_class: 'br_equity', currency: 'BRL', in_portfolio: true, quantity: '50' },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.startsWith('/api/finance/market/candles')) {
+        const symbol = new URL(url, 'http://localhost').searchParams.get('symbol');
+        return new Response(
+          JSON.stringify({
+            symbol,
+            currency: 'BRL',
+            interval: '1d',
+            source: 'yahoo',
+            candles: [
+              { t: 1764547200, o: 38, h: 39, l: 37.5, c: 38.6, v: 1000 },
+              { t: 1764633600, o: 38.6, h: 39.4, l: 38.2, c: 39.1, v: 1200 },
+            ],
+            events: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
 
     render(<App initialPath="/finance" />);
     expect(await screen.findByTestId('finance-page')).toBeTruthy();
@@ -2096,7 +2129,7 @@ describe('Personal Life Manager Web SPA — Sub-Milestone M4A (F23, F24, F27)', 
     expect(screen.getByTestId('candlestick-chart')).toBeTruthy();
     expect(stockCycleLink.getAttribute('aria-current')).toBe('page');
 
-    // Select an individual stock from the left list (WEGE3 from fallback seed)
+    // Select an individual stock from the left list
     const selectWege3 = await screen.findByTestId('stock-cycle-select-WEGE3');
     fireEvent.click(selectWege3);
     expect(screen.getByTestId('candlestick-chart').getAttribute('data-symbol')).toBe('WEGE3');
@@ -2111,5 +2144,12 @@ describe('Personal Life Manager Web SPA — Sub-Milestone M4A (F23, F24, F27)', 
     fireEvent.click(retirementLink);
     expect(await screen.findByTestId('finance-page')).toBeTruthy();
     expect(retirementLink.getAttribute('aria-current')).toBe('page');
+
+    // Navigate to Portfolio sub-item -> renders PortfolioView
+    const portfolioLink = screen.getByTestId('nav-link-finance-portfolio');
+    expect(portfolioLink.textContent).toContain('Portfolio');
+    fireEvent.click(portfolioLink);
+    expect(await screen.findByTestId('portfolio-page')).toBeTruthy();
+    expect(portfolioLink.getAttribute('aria-current')).toBe('page');
   });
 });

@@ -2,6 +2,7 @@ import { FUI_TOKENS } from '@hermes/ui';
 import { ASSET_CLASSES, ASSET_CLASS_LABELS, type AssetClass, type AssetCurrency } from '../api';
 import { INPUT_STYLE, PRIMARY_BUTTON_STYLE } from '../financeStyles';
 import type { FinanceData } from '../hooks/useFinanceData';
+import { FixedIncomeFields } from '../components/FixedIncomeFields';
 
 type AssetFormSectionProps = Pick<
   FinanceData,
@@ -28,6 +29,8 @@ type AssetFormSectionProps = Pick<
   | 'setAssetAlertLowCents'
   | 'assetAlertHighCents'
   | 'setAssetAlertHighCents'
+  | 'assetFixedIncome'
+  | 'setAssetFixedIncome'
   | 'handleSaveAsset'
 >;
 
@@ -56,6 +59,8 @@ export function AssetFormSection({
   setAssetAlertLowCents,
   assetAlertHighCents,
   setAssetAlertHighCents,
+  assetFixedIncome,
+  setAssetFixedIncome,
   handleSaveAsset,
 }: AssetFormSectionProps) {
   return (
@@ -195,6 +200,9 @@ export function AssetFormSection({
           style={INPUT_STYLE}
         />
       </label>
+      {assetClass === 'br_fixed_income' && (
+        <FixedIncomeFields values={assetFixedIncome} onChange={setAssetFixedIncome} testIdPrefix="asset" />
+      )}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', borderRadius: '0px' }}>
         <button type="submit" data-testid="save-asset-btn" style={PRIMARY_BUTTON_STYLE}>
           {editingAssetId ? 'UPDATE ASSET' : 'SAVE ASSET'}

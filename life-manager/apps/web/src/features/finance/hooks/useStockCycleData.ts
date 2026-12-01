@@ -1,61 +1,78 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { UUID_RE } from '../../../shared/api/http';
 import {
-  computeCombinedCandles,
-  fetchAssetCandles,
+  combineMarketSeries,
   fetchFinanceAllocation,
   fetchFinanceAssets,
-  resolveStockCycleAssets,
+  fetchMarketCandles,
   safeFiniteNumber,
+  snapEventsToBars,
   type AssetCurrency,
-  type CandleRangeKey,
-  type CandlestickBarDto,
+  type MarketCandlesResponse,
+  type MarketRangeKey,
   type StockCycleSelectionMode,
   type StockCycleWeightingMode,
 } from '../api';
+import { FINANCE_KEYS } from '../financeQueries';
+
+/** `?symbol=PETR4` on `/finance/stock-cycle` preselects that stock (links from the Portfolio view). */
+function readInitialSymbol(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const symbol = new URLSearchParams(window.location.search).get('symbol');
+    return symbol ? symbol.trim().toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * State, queries and selection handlers of the Stock Cycle view (`/finance/stock-cycle`):
- * the selected stocks (single or combined), weighting, base currency, candle range and the
- * roster filter, plus the combined candlestick series derived from them.
+ * the selected stocks (single or combined), weighting, base currency, range, SMA / volume
+ * toggles and the roster filter, plus the series built from real candles
+ * (`/api/finance/market/candles`). No assets means an empty roster (no sample data).
  */
 export function useStockCycleData() {
   const [selectionMode, setSelectionMode] = useState<StockCycleSelectionMode>('SINGLE');
-  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
+  const [selectedSymbols, setSelectedSymbols] = useState<string[]>(() => {
+    const initial = readInitialSymbol();
+    return initial ? [initial] : [];
+  });
   const [weightingMode, setWeightingMode] =
     useState<StockCycleWeightingMode>('PORTFOLIO_WEIGHTED');
   const [baseCurrency, setBaseCurrency] = useState<AssetCurrency>('BRL');
-  const [candleRange, setCandleRange] = useState<CandleRangeKey>('1M');
+  const [candleRange, setCandleRange] = useState<MarketRangeKey>('1Y');
   const [filterQuery, setFilterQuery] = useState<string>('');
+  const [showVolume, setShowVolume] = useState<boolean>(true);
+  const [smaPeriods, setSmaPeriods] = useState<number[]>([]);
 
   const assetsQuery = useQuery({
-    queryKey: ['finance-assets'],
+    queryKey: FINANCE_KEYS.assets,
     queryFn: () => fetchFinanceAssets(),
   });
 
   const allocationQuery = useQuery({
-    queryKey: ['finance-allocation', baseCurrency],
+    queryKey: [...FINANCE_KEYS.allocation, baseCurrency],
     queryFn: () => fetchFinanceAllocation(baseCurrency),
   });
 
-  const { assets, isFallbackSeed } = useMemo(
-    () => resolveStockCycleAssets(assetsQuery.data),
-    [assetsQuery.data],
-  );
+  const assets = useMemo(() => assetsQuery.data ?? [], [assetsQuery.data]);
+  const isEmpty = !assetsQuery.isPending && assets.length === 0;
+  const isLoadingAssets = assetsQuery.isPending;
 
   const fxUsdBrl = useMemo(
     () => Math.max(0.01, safeFiniteNumber(allocationQuery.data?.fx_usd_brl, 5.0)),
     [allocationQuery.data?.fx_usd_brl],
   );
 
-  // Ensure at least the first available stock is selected by default
+  // Keep the selection valid; default to the first holding (else the first asset).
   useEffect(() => {
     if (assets.length === 0) return;
     setSelectedSymbols((prev) => {
       const valid = prev.filter((sym) => assets.some((a) => a.symbol === sym));
-      if (valid.length > 0) return valid;
-      return [assets[0]!.symbol];
+      if (valid.length > 0) return valid.length === prev.length ? prev : valid;
+      const first = assets.find((a) => a.in_portfolio) ?? assets[0]!;
+      return [first.symbol];
     });
   }, [assets]);
 
@@ -79,39 +96,46 @@ export function useStockCycleData() {
   }, [assets, selectedSymbols, selectionMode]);
 
   const candleQueries = useQueries({
-    queries: selectedAssets.map((asset) => {
-      const hasUuid = UUID_RE.test(asset.id);
-      return {
-        queryKey: ['finance-candles', asset.id, candleRange, asset.symbol],
-        queryFn: () => fetchAssetCandles(asset.id, candleRange, asset.symbol),
-        enabled: hasUuid,
-      };
-    }),
+    queries: selectedAssets.map((asset) => ({
+      queryKey: [...FINANCE_KEYS.marketCandles, asset.symbol, candleRange],
+      queryFn: () => fetchMarketCandles(asset.symbol, candleRange, asset.currency),
+    })),
   });
 
-  const candlesBySymbol = useMemo(() => {
-    const map: Record<string, CandlestickBarDto[]> = {};
+  const seriesBySymbol = useMemo(() => {
+    const map: Record<string, MarketCandlesResponse | undefined> = {};
     selectedAssets.forEach((asset, idx) => {
-      const data = candleQueries[idx]?.data;
-      if (data && Array.isArray(data.candles) && data.candles.length > 0) {
-        map[asset.symbol] = data.candles;
-      }
+      map[asset.symbol] = candleQueries[idx]?.data;
     });
     return map;
   }, [selectedAssets, candleQueries]);
 
-  const { chartData, metrics } = useMemo(
+  const isLoadingCandles = candleQueries.some((q) => q.isPending);
+  const candlesFailed = candleQueries.some((q) => q.isError);
+  const marketDataDisabled = candleQueries.some((q) => q.data?.disabled);
+
+  const combined = useMemo(
     () =>
-      computeCombinedCandles({
+      combineMarketSeries({
         selectedAssets,
-        candlesBySymbol,
-        rangeKey: candleRange,
+        seriesBySymbol,
         baseCurrency,
         fxUsdBrl,
         weightingMode,
       }),
-    [selectedAssets, candlesBySymbol, candleRange, baseCurrency, fxUsdBrl, weightingMode],
+    [selectedAssets, seriesBySymbol, baseCurrency, fxUsdBrl, weightingMode],
   );
+
+  const markers = useMemo(
+    () => snapEventsToBars(combined.events, combined.bars.map((b) => b.time)),
+    [combined.events, combined.bars],
+  );
+
+  const toggleSma = (period: number) => {
+    setSmaPeriods((prev) =>
+      prev.includes(period) ? prev.filter((p) => p !== period) : [...prev, period].sort((a, b) => a - b),
+    );
+  };
 
   const handleSelectSingleStock = (symbol: string) => {
     setSelectionMode('SINGLE');
@@ -133,11 +157,7 @@ export function useStockCycleData() {
         return prev;
       }
       const next = prev.filter((s) => s !== symbol);
-      if (next.length === 1) {
-        setSelectionMode('SINGLE');
-      } else {
-        setSelectionMode('COMBINED');
-      }
+      setSelectionMode(next.length === 1 ? 'SINGLE' : 'COMBINED');
       return next;
     });
   };
@@ -167,7 +187,8 @@ export function useStockCycleData() {
     setSelectionMode('SINGLE');
     setSelectedSymbols((prev) => {
       const first = prev.find((sym) => assets.some((a) => a.symbol === sym));
-      return [first ?? assets[0]?.symbol ?? 'PETR4'];
+      const fallback = first ?? assets[0]?.symbol;
+      return fallback ? [fallback] : [];
     });
   };
 
@@ -182,13 +203,26 @@ export function useStockCycleData() {
     setCandleRange,
     filterQuery,
     setFilterQuery,
+    showVolume,
+    setShowVolume,
+    smaPeriods,
+    toggleSma,
     assets,
-    isFallbackSeed,
+    isEmpty,
+    isLoadingAssets,
     fxUsdBrl,
     filteredAssets,
     selectedAssets,
-    chartData,
-    metrics,
+    bars: combined.bars,
+    markers,
+    metrics: combined.metrics,
+    missingSymbols: combined.missingSymbols,
+    valueKind: combined.valueKind,
+    intraday: combined.intraday,
+    candleSource: combined.source,
+    isLoadingCandles,
+    candlesFailed,
+    marketDataDisabled,
     handleSelectSingleStock,
     handleToggleStockInCombination,
     handleActivateCombinedOption,

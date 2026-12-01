@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrivacyMaskProvider } from '@hermes/ui';
 import { FinancePage, FinanceView } from './FinancePage';
 import { StockCyclePage, StockCycleView } from './StockCyclePage';
+import { chartMock } from './testing/lightweightChartsMock';
+
+// jsdom has no canvas: the charts run against a recording double of the library.
+vi.mock('lightweight-charts', () => import('./testing/lightweightChartsMock'));
 
 function renderFinancePage() {
   const queryClient = new QueryClient({
@@ -27,6 +31,11 @@ function renderFinancePage() {
 describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalancer, Macro Spend, FIRE & Privacy Mask', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    chartMock.reset();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
   });
 
   afterEach(() => {
@@ -100,6 +109,7 @@ describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalanc
         ];
 
     const candleUrlsRequested: string[] = [];
+    const marketUrlsRequested: string[] = [];
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -131,6 +141,30 @@ describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalanc
                 volume: 145000,
               },
             ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.startsWith('/api/finance/market/candles')) {
+        marketUrlsRequested.push(url);
+        const params = new URL(url, 'http://localhost').searchParams;
+        const symbol = params.get('symbol') ?? '';
+        const usd = symbol === 'VWRA_T1';
+        return new Response(
+          JSON.stringify({
+            symbol,
+            provider_symbol: usd ? symbol : `${symbol}.SA`,
+            currency: usd ? 'USD' : 'BRL',
+            interval: params.get('interval') ?? '1d',
+            source: 'yahoo',
+            as_of: '2026-11-30T21:00:00Z',
+            candles: [
+              { t: 1764547200, o: 36.8, h: 37.9, l: 36.2, c: 37.5, v: 120000 },
+              { t: 1764633600, o: 37.5, h: 38.4, l: 37.1, c: 38.1, v: 145000 },
+              { t: 1764720000, o: 38.1, h: 38.6, l: 37.6, c: 37.9, v: 98000 },
+            ],
+            events: [{ t: 1764633600, kind: 'dividend', amount: 0.52 }],
           }),
           { status: 200 },
         );
@@ -308,7 +342,7 @@ describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalanc
     });
 
     vi.stubGlobal('fetch', fetchMock);
-    return { fetchMock, candleUrlsRequested };
+    return { fetchMock, candleUrlsRequested, marketUrlsRequested };
   }
 
   it('renders BRL & USD holdings, watchlist, 200-tile waffle grid, overspend bar chart, FIRE donut gauge, and candlestick chart with explicit ?range=1M', async () => {
@@ -391,12 +425,12 @@ describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalanc
     expect(FinanceView).toBe(FinancePage);
     expect(StockCyclePage).toBe(StockCycleView);
 
-    const { candleUrlsRequested } = stubFinanceApiMocks();
+    const { marketUrlsRequested } = stubFinanceApiMocks();
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
 
-    const { container } = render(
+    render(
       <QueryClientProvider client={queryClient}>
         <PrivacyMaskProvider storageKey={null}>
           <StockCycleView />
@@ -422,10 +456,9 @@ describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalanc
     await waitFor(() => {
       expect(screen.getByTestId('candlestick-chart').getAttribute('data-symbol')).toBe('VWRA_T1');
     });
+    // Real candles from the market endpoint: symbol + the range's interval (1Y → daily).
     expect(
-      candleUrlsRequested.some((u) =>
-        u.includes('/api/finance/assets/01963000-0000-7000-8000-00000000f002/candles?range=1M'),
-      ),
+      marketUrlsRequested.some((u) => u.includes('/api/finance/market/candles?symbol=VWRA_T1&interval=1d&range=1Y')),
     ).toBe(true);
 
     // Toggle a second stock via checkbox to combine VWRA_T1 + PETR4_T1 -> combined candlestick chart renders
@@ -446,8 +479,66 @@ describe('FinancePage (/finance) — F32 Multi-Market Holdings, Waffle, Rebalanc
       expect(symbolAttr).toContain('COMBINED (PETR4_T1+VWRA_T1+HGLG11_W)');
     });
 
-    // Verify candles are rendered inside SVG
-    const candleGs = container.querySelectorAll('[data-candle]');
-    expect(candleGs.length).toBeGreaterThan(0);
+    // The combined series reaches the canvas chart (mocked library) as candlesticks
+    await waitFor(() => {
+      expect(Number(screen.getByTestId('candlestick-chart').getAttribute('data-candle-count'))).toBeGreaterThan(0);
+      const candleSeries = chartMock.last()?.series.find((series) => series.kind === 'Candlestick');
+      expect(candleSeries?.data.length).toBeGreaterThan(0);
+    });
+    expect(chartMock.last()?.options.layout.attributionLogo).toBe(false);
+    expect(screen.getByTestId('chart-credit').textContent).toContain('TradingView Lightweight Charts');
+
+    // Ranges map to intervals: 1D asks for 15-minute candles
+    fireEvent.click(screen.getByTestId('stock-cycle-range-1D'));
+    await waitFor(() => {
+      expect(marketUrlsRequested.some((u) => u.includes('interval=15m&range=1D'))).toBe(true);
+    });
+  });
+
+  it('StockCycleView shows the import / add empty state instead of a sample roster when there are no assets', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify([]), { status: 200 })),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PrivacyMaskProvider storageKey={null}>
+          <StockCycleView />
+        </PrivacyMaskProvider>
+      </QueryClientProvider>,
+    );
+    const empty = await screen.findByTestId('finance-empty-state');
+    expect(empty.getAttribute('data-empty-context')).toBe('stock-cycle');
+    expect(screen.getByTestId('empty-import-b3-btn')).toBeTruthy();
+    expect(screen.getByTestId('empty-import-template-btn')).toBeTruthy();
+    expect(screen.getByTestId('empty-add-transaction-btn')).toBeTruthy();
+    expect(screen.queryByTestId('stock-cycle-item-PETR4')).toBeNull();
+    expect(screen.queryByTestId('candlestick-chart')).toBeNull();
+  });
+
+  it('FinancePage shows the empty state with its add-asset form when there are no assets, and tags candle sources', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify([]), { status: 200 })),
+    );
+    renderFinancePage();
+    const empty = await screen.findByTestId('finance-empty-state');
+    expect(empty.getAttribute('data-empty-context')).toBe('finance');
+    expect(screen.queryByTestId('holdings-table-panel')).toBeNull();
+    fireEvent.click(screen.getByTestId('empty-add-asset-btn'));
+    expect(await screen.findByTestId('finance-asset-form')).toBeTruthy();
+
+    // Bank fixed income: picking the class reveals index / rate / dates
+    fireEvent.change(screen.getByTestId('asset-class-select'), { target: { value: 'br_fixed_income' } });
+    expect(screen.getByTestId('asset-fi-index-select')).toBeTruthy();
+  });
+
+  it('FinancePage tags the selected asset candles with their source', async () => {
+    stubFinanceApiMocks();
+    renderFinancePage();
+    // The mocked asset candles say quote_source "cached" with no `source`: the tag shows it.
+    expect(await screen.findByTestId('finance-candle-source-tag')).toBeTruthy();
+    expect(screen.getByTestId('finance-candle-source-tag').textContent).toBe('SOURCE // CACHED');
   });
 });

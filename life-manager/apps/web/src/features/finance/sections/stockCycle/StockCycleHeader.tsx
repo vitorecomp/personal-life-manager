@@ -7,7 +7,7 @@ export type StockCycleHeaderProps = Pick<
   StockCycleData,
   | 'isCombinedActive'
   | 'selectedAssets'
-  | 'isFallbackSeed'
+  | 'isEmpty'
   | 'fxUsdBrl'
   | 'handleSwitchSingleMode'
   | 'handleActivateCombinedOption'
@@ -24,7 +24,7 @@ export type StockCycleHeaderProps = Pick<
 export function StockCycleHeader({
   isCombinedActive,
   selectedAssets,
-  isFallbackSeed,
+  isEmpty,
   fxUsdBrl,
   handleSwitchSingleMode,
   handleActivateCombinedOption,
@@ -39,7 +39,7 @@ export function StockCycleHeader({
     <FuiPanel
       data-testid="stock-cycle-header"
       headerProps={{
-        title: 'FINANCE // STOCK CYCLE & MULTI-ASSET CANDLESTICK SYNTHESIS',
+        title: 'FINANCE // STOCK CYCLE & MULTI-ASSET CANDLESTICKS',
         code: 'MOD_11B // CYCLE',
         accent: 'orange',
       }}
@@ -68,8 +68,8 @@ export function StockCycleHeader({
               ? `COMBINED CYCLE // ${selectedAssets.length} STOCKS`
               : `SINGLE STOCK // ${selectedAssets[0]?.symbol ?? 'NONE'}`}
           </FuiBadge>
-          <FuiBadge tone={isFallbackSeed ? 'amber' : 'phosphor'}>
-            {isFallbackSeed ? 'SEEDED ROSTER' : 'LIVE PORTFOLIO'}
+          <FuiBadge tone={isEmpty ? 'amber' : 'phosphor'}>
+            {isEmpty ? 'NO ASSETS YET' : 'LIVE PORTFOLIO'}
           </FuiBadge>
           <span style={{ fontSize: '12px', color: FUI_TOKENS.inkMuted, borderRadius: '0px' }}>
             FX USD/BRL: {fxUsdBrl.toFixed(2)}

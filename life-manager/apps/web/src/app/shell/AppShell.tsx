@@ -63,6 +63,15 @@ export const FINANCE_SUB_ITEMS: ReadonlyArray<NavSubItem> = [
     code: '11B',
     testId: 'nav-link-finance-stock-cycle',
   },
+  {
+    id: 'finance-portfolio',
+    key: 'portfolio',
+    path: '/finance/portfolio',
+    to: '/finance/portfolio',
+    label: 'Portfolio',
+    code: '11C',
+    testId: 'nav-link-finance-portfolio',
+  },
 ];
 
 export const NAV_ITEMS: ReadonlyArray<NavItem> = [

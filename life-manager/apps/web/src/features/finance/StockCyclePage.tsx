@@ -1,5 +1,7 @@
 import React from 'react';
 import { FUI_TOKENS, usePrivacyMask } from '@hermes/ui';
+import { ChartCredit } from './components/TradingChart';
+import { FinanceEmptyState } from './components/FinanceEmptyState';
 import { useStockCycleData } from './hooks/useStockCycleData';
 import { StockCycleChartPanel } from './sections/stockCycle/StockCycleChartPanel';
 import { StockCycleConstituentsTable } from './sections/stockCycle/StockCycleConstituentsTable';
@@ -35,7 +37,7 @@ export function StockCycleView() {
       <StockCycleHeader
         isCombinedActive={data.isCombinedActive}
         selectedAssets={data.selectedAssets}
-        isFallbackSeed={data.isFallbackSeed}
+        isEmpty={data.isEmpty}
         fxUsdBrl={data.fxUsdBrl}
         handleSwitchSingleMode={data.handleSwitchSingleMode}
         handleActivateCombinedOption={data.handleActivateCombinedOption}
@@ -47,7 +49,13 @@ export function StockCycleView() {
         toggleMask={toggleMask}
       />
 
-      {/* Main 2-Column Layout: Left Stock Selector + Right Candlestick Graph */}
+      {data.isEmpty ? (
+        <FinanceEmptyState
+          context="stock-cycle"
+          message="The roster lists your holdings and watchlist. Import your transactions or add one to see real candles here."
+        />
+      ) : (
+      /* Main 2-Column Layout: Left Stock Selector + Right Candlestick Graph */
       <div
         style={{
           display: 'grid',
@@ -99,7 +107,19 @@ export function StockCycleView() {
             metrics={data.metrics}
             candleRange={data.candleRange}
             setCandleRange={data.setCandleRange}
-            chartData={data.chartData}
+            bars={data.bars}
+            markers={data.markers}
+            showVolume={data.showVolume}
+            setShowVolume={data.setShowVolume}
+            smaPeriods={data.smaPeriods}
+            toggleSma={data.toggleSma}
+            valueKind={data.valueKind}
+            intraday={data.intraday}
+            candleSource={data.candleSource}
+            isLoadingCandles={data.isLoadingCandles}
+            candlesFailed={data.candlesFailed}
+            missingSymbols={data.missingSymbols}
+            marketDataDisabled={data.marketDataDisabled}
             isMasked={isMasked}
           />
 
@@ -113,6 +133,9 @@ export function StockCycleView() {
           />
         </section>
       </div>
+      )}
+
+      <ChartCredit />
     </div>
   );
 }

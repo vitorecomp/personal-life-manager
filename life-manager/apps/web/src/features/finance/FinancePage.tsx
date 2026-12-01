@@ -1,4 +1,5 @@
 import { FuiPanel, FUI_TOKENS } from '@hermes/ui';
+import { FinanceEmptyState } from './components/FinanceEmptyState';
 import { useFinanceData } from './hooks/useFinanceData';
 import { AllocationSection } from './sections/AllocationSection';
 import { AssetFormSection } from './sections/AssetFormSection';
@@ -53,7 +54,18 @@ export function FinancePage() {
           {/* Collapsible Add / Edit Asset Form */}
           {finance.showAssetForm && <AssetFormSection {...finance} />}
 
-          {/* Multi-Market Holdings (in_portfolio = true) & Watchlist (in_portfolio = false) Tables */}
+          {/* No assets yet: import / add instead of empty tables (no sample data in the app) */}
+          {finance.hasNoAssets ? (
+            <FinanceEmptyState
+              context="finance"
+              assets={finance.assets}
+              onAddAsset={() => {
+                finance.setEditingAssetId(null);
+                finance.setShowAssetForm(true);
+              }}
+            />
+          ) : (
+          /* Multi-Market Holdings (in_portfolio = true) & Watchlist (in_portfolio = false) Tables */
           <div
             style={{
               display: 'grid',
@@ -68,6 +80,7 @@ export function FinancePage() {
             {/* Watchlist & Price Alerts Table */}
             <WatchlistTableSection {...finance} />
           </div>
+          )}
 
           {/* 10x20 Waffle Grid + Drift Warning + HatchedDonutGauge + Smart Buy-Only Rebalancer */}
           <div

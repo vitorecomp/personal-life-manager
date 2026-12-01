@@ -281,6 +281,10 @@ re-pixelate with other settings for free (the raw AI images are kept). Only appr
 worn; pick one in the forge. A failed job gives its credit back; `NANOBANANA_DAILY_LIMIT` still caps
 the generations per day.
 
+## 🧝 Frieren (Cmd+J)
+
+`Cmd+J` (or `[FRIEREN // CMD+J]`) opens the companion popup. Its top is a stage where Frieren is an animated **mesh avatar** (made with [mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio), played by `mesh-avatar-react`, WebGL2): she breathes, blinks, looks around and follows your pointer; looks at the input while you type; half-closes her eyes and looks up while Hermes thinks; moves her lips while the answer streams; smiles when a task gets done or an action succeeds; looks worried while an urgent nudge is open; is surprised when an approval arrives; and dozes off after five quiet minutes. With reduced motion she only breathes, blinks and changes expression. Without WebGL2 the pixel portrait stays. The avatar, its backdrop and how they were made are in `life-manager/packages/ui/src/assets/frieren-mesh/`.
+
 ## 🎮 Top-bar game & Config
 
 The web header carries a small pixel-art idle game (`life-manager/apps/web/src/features/companion/game/`) in a lane above its orange shelf:

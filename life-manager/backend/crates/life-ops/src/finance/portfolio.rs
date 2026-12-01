@@ -1795,6 +1795,8 @@ impl LifeOpsService {
         .bind(&provider)
         .fetch_optional(&self.pool)
         .await?;
+        // A series row exists once a fetch was attempted (even a failed one: delisted symbols).
+        let attempted = series.is_some();
         let (series_currency, fetched_at) = series.unwrap_or((None, None));
         let window_from = rows.first().map(|r| r.0);
         let events: Vec<EventRow> = sqlx::query_as(
@@ -1832,7 +1834,18 @@ impl LifeOpsService {
             currency: currency_of_series(series_currency).or(asset.as_ref().map(|a| a.currency)),
             interval: interval_used,
             range: range_key,
-            source: if rows.is_empty() { "none" } else { "yahoo" }.to_string(),
+            // `pending`: an asset's market symbol never fetched yet (new assets are fetched at once);
+            // `disabled`: market data is off; `none`: fetched (or failed), nothing in range.
+            source: if !rows.is_empty() {
+                "yahoo"
+            } else if !self.market_data_enabled() {
+                "disabled"
+            } else if !attempted && asset.is_some() {
+                "pending"
+            } else {
+                "none"
+            }
+            .to_string(),
             as_of: fetched_at.or(rows.last().map(|r| r.0)),
             candles: rows.iter().map(to_market_candle).collect(),
             events,

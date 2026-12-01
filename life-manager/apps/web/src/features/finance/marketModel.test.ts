@@ -174,6 +174,7 @@ describe('marketModel — indicators, markers and formatting', () => {
     expect(formatChartTime(D0 + 14 * 3600 + 15 * 60, true)).toBe('2025-12-01 14:15');
     expect(formatCandleSourceTag('yahoo')).toBe('SOURCE // YAHOO');
     expect(formatCandleSourceTag('synthetic_fallback')).toBe('SYNTHETIC');
+    expect(formatCandleSourceTag('pending')).toBe('SOURCE // FETCHING');
     expect(formatCandleSourceTag('disabled')).toBe('MARKET DATA DISABLED');
     expect(formatCandleSourceTag('')).toBe('SOURCE // NONE');
     expect(periodReturnPct([{ value: 100 }, { value: 112.5 }])).toBeCloseTo(12.5);

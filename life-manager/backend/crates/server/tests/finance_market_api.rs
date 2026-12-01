@@ -364,7 +364,7 @@ async fn market_data_ledger_imports_and_portfolio_views() {
         "/api/finance/market/candles?symbol=%5EBVSP&range=1M",
     )
     .await;
-    assert_eq!(none["source"], "none");
+    assert_eq!(none["source"], "disabled");
     assert!(none["candles"].as_array().unwrap().is_empty());
 
     // --- Enabled against the mocks ---
@@ -542,8 +542,9 @@ async fn market_data_ledger_imports_and_portfolio_views() {
             reason, symbols, ..
         } = ev
             && reason == "market_refresh"
+            && symbols.contains(&"PETR4".to_string())
         {
-            assert!(symbols.contains(&"PETR4".to_string()), "{symbols:?}");
+            // Earlier events may come from the instant backfill of other new assets.
             saw_update = true;
         }
     }
@@ -998,4 +999,47 @@ async fn market_data_ledger_imports_and_portfolio_views() {
     drop(app);
     drop(state);
     test_db.teardown().await;
+}
+
+/// An asset added by hand (no import, no refresh call) gets its history fetched at once.
+#[tokio::test]
+async fn new_asset_fetches_its_history_at_once() {
+    let test_db = TestDb::new().await;
+    let log: Log = Arc::default();
+    let mock = start_mock(log.clone()).await;
+    // An asset added while market data was off has never been fetched.
+    let disabled = build_router(AppState::from_test_db(&test_db));
+    let _itub = create_asset(&disabled, json!({ "symbol": "ITUB4", "name": "Itaú", "asset_class": "br_equity", "currency": "BRL" })).await;
+    let mut state = AppState::from_test_db(&test_db);
+    state.life_ops.config.market_data_url = Some(mock.clone());
+    state.life_ops = state
+        .life_ops
+        .clone()
+        .with_market_runtime(MarketRuntime::for_tests());
+    let app = build_router(state);
+    let other = get_json(&app, "/api/finance/market/candles?symbol=NOTANASSET3&interval=1d&range=1M").await;
+    assert_eq!(other["source"], "none", "symbols that aren't assets are never fetched: {other}");
+
+    // Before any fetch the series reports `pending`, so the web can show "fetching".
+    let pending = get_json(&app, "/api/finance/market/candles?symbol=ITUB4&interval=1d&range=1M").await;
+    assert_eq!(pending["source"], "pending", "{pending}");
+    let _vale = create_asset(&app, json!({ "symbol": "VALE3", "name": "Vale", "asset_class": "br_equity", "currency": "BRL" })).await;
+    let mut candles = Value::Null;
+    for _ in 0..50 {
+        candles = get_json(&app, "/api/finance/market/candles?symbol=VALE3&interval=1d&range=1M").await;
+        if candles["source"] == "yahoo" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(candles["source"], "yahoo", "{candles}");
+    assert!(!candles["candles"].as_array().unwrap().is_empty());
+    let fetched: Vec<String> = log.lock().unwrap().yahoo.iter().map(|(s, _, _)| s.clone()).collect();
+    assert!(fetched.iter().any(|s| s == "VALE3.SA"), "{fetched:?}");
+
+    // A fixed-income asset has no market data: nothing is fetched for it.
+    let _cdb = create_asset(&app, json!({ "symbol": "CDB-TEST", "name": "CDB", "asset_class": "br_fixed_income", "currency": "BRL" })).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let fetched: Vec<String> = log.lock().unwrap().yahoo.iter().map(|(s, _, _)| s.clone()).collect();
+    assert!(!fetched.iter().any(|s| s.contains("CDB")), "{fetched:?}");
 }

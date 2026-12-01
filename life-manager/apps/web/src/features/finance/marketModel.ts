@@ -606,5 +606,6 @@ export function formatCandleSourceTag(rawSource: unknown): string {
   if (!s || s === 'none' || s === 'unknown') return 'SOURCE // NONE';
   if (s.includes('synthetic')) return 'SYNTHETIC';
   if (s.includes('disabled')) return 'MARKET DATA DISABLED';
+  if (s === 'pending') return 'SOURCE // FETCHING';
   return `SOURCE // ${s.toUpperCase().replace(/_/g, ' ')}`;
 }

@@ -471,6 +471,7 @@ impl LifeOpsService {
         .await?;
         recompute_holdings(&mut tx, &[asset_id]).await?;
         tx.commit().await?;
+        self.backfill_if_missing(&symbol);
         self.after_ledger_change(&[symbol]);
         self.get_transaction(id).await
     }

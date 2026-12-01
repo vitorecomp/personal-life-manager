@@ -19,6 +19,7 @@ export type StockCycleChartPanelProps = Pick<
   | 'valueKind'
   | 'intraday'
   | 'candleSource'
+  | 'historyPending'
   | 'isLoadingCandles'
   | 'candlesFailed'
   | 'missingSymbols'
@@ -43,6 +44,7 @@ export function StockCycleChartPanel({
   valueKind,
   intraday,
   candleSource,
+  historyPending = false,
   isLoadingCandles,
   candlesFailed,
   missingSymbols,
@@ -55,7 +57,9 @@ export function StockCycleChartPanel({
       ? 'COULD NOT LOAD CANDLES'
       : isLoadingCandles
         ? 'LOADING CANDLES…'
-        : `NO MARKET DATA FOR ${metrics.symbolLabel} IN ${candleRange}`;
+        : historyPending
+          ? `FETCHING PRICE HISTORY FOR ${metrics.symbolLabel}…`
+          : `NO MARKET DATA FOR ${metrics.symbolLabel} IN ${candleRange}`;
 
   return (
     <FuiPanel

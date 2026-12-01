@@ -649,6 +649,41 @@ impl LifeOpsService {
         });
     }
 
+    /// Fetches a symbol's history at once when it has none yet (a new asset, a changed symbol or
+    /// the first trade of one), instead of leaving its charts empty until the next worker pass.
+    /// A no-op when market data is off or the symbol has no market data (fixed income, cash).
+    pub fn backfill_if_missing(&self, symbol: &str) {
+        if !self.market_data_enabled() {
+            return;
+        }
+        let svc = self.clone();
+        let symbol = symbol.to_string();
+        tokio::spawn(async move {
+            let only = [symbol.clone()];
+            let targets = match svc.market_targets(Some(&only)).await {
+                Ok(targets) => targets,
+                Err(e) => {
+                    tracing::warn!("market data backfill for {symbol}: {e}");
+                    return;
+                }
+            };
+            let mut missing = false;
+            for target in &targets {
+                match svc.series_state(&target.provider_symbol, "1d").await {
+                    Ok(state) if state.last_fetched_at.is_some() => {}
+                    Ok(_) => missing = true,
+                    Err(e) => {
+                        tracing::warn!("market data backfill for {symbol}: {e}");
+                        return;
+                    }
+                }
+            }
+            if missing && let Err(e) = svc.refresh_market_data(Some(vec![symbol.clone()])).await {
+                tracing::warn!("market data backfill for {symbol} failed: {e}");
+            }
+        });
+    }
+
     // =========================================================================
     // Daily feeds: BCB (CDI, IPCA) and Tesouro Direto
     // =========================================================================

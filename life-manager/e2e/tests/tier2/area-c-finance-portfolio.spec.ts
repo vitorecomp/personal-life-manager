@@ -250,7 +250,7 @@ test.describe('Area C Tier 2 — Finance Portfolio: ledger, import & market-data
         expect(quotes.json.refreshed_count).toBe(0);
         const candles = await api.get('/finance/market/candles?symbol=VALE3&range=1M');
         expect(candles.status).toBe(200);
-        expect(candles.json.source).toBe('none');
+        expect(candles.json.source).toBe('disabled');
         const legacy = await api.get(`/finance/assets/${created.json.id}/candles?range=1M`);
         expect(legacy.json.quote_source).toBe('synthetic_fallback');
         // Positions still value the holding at its manual price.

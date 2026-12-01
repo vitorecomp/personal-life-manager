@@ -151,6 +151,7 @@ impl LifeOpsService {
 
         self.check_and_emit_price_alert(&asset);
         self.recalculate_linked_finance_goals();
+        self.backfill_if_missing(&asset.symbol);
 
         Ok(asset)
     }
@@ -272,6 +273,7 @@ impl LifeOpsService {
 
         self.check_and_emit_price_alert(&updated);
         self.recalculate_linked_finance_goals();
+        self.backfill_if_missing(&updated.symbol);
 
         Ok(updated)
     }

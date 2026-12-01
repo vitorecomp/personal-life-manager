@@ -116,6 +116,7 @@ export function StockCycleView() {
             valueKind={data.valueKind}
             intraday={data.intraday}
             candleSource={data.candleSource}
+            historyPending={data.historyPending}
             isLoadingCandles={data.isLoadingCandles}
             candlesFailed={data.candlesFailed}
             missingSymbols={data.missingSymbols}

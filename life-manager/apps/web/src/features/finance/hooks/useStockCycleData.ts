@@ -32,6 +32,11 @@ function readInitialSymbol(): string | null {
  * toggles and the roster filter, plus the series built from real candles
  * (`/api/finance/market/candles`). No assets means an empty roster (no sample data).
  */
+/** A market asset whose history the server has not fetched yet (it fetches new symbols at once). */
+function isHistoryPending(series: MarketCandlesResponse | undefined): boolean {
+  return series?.source === 'pending';
+}
+
 export function useStockCycleData() {
   const [selectionMode, setSelectionMode] = useState<StockCycleSelectionMode>('SINGLE');
   const [selectedSymbols, setSelectedSymbols] = useState<string[]>(() => {
@@ -95,10 +100,15 @@ export function useStockCycleData() {
     return assets[0] ? [assets[0]] : [];
   }, [assets, selectedSymbols, selectionMode]);
 
+  const CANDLES_PENDING_POLL_MS = 5_000;
   const candleQueries = useQueries({
     queries: selectedAssets.map((asset) => ({
       queryKey: [...FINANCE_KEYS.marketCandles, asset.symbol, candleRange],
       queryFn: () => fetchMarketCandles(asset.symbol, candleRange, asset.currency),
+      // A just-added asset has no stored history yet; the server is fetching it. The
+      // `portfolio_updated` event normally refetches first; this is the fallback.
+      refetchInterval: (query: { state: { data?: MarketCandlesResponse } }) =>
+        isHistoryPending(query.state.data) ? CANDLES_PENDING_POLL_MS : false,
     })),
   });
 
@@ -220,6 +230,7 @@ export function useStockCycleData() {
     valueKind: combined.valueKind,
     intraday: combined.intraday,
     candleSource: combined.source,
+    historyPending: selectedAssets.some((asset) => isHistoryPending(seriesBySymbol[asset.symbol])),
     isLoadingCandles,
     candlesFailed,
     marketDataDisabled,

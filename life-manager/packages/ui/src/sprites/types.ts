@@ -232,6 +232,14 @@ export interface CompanionStageProps {
   /** Hot-swappable custom sprite overrides (gracefully falls back to bundled defaults on error). */
   customMiniSprite?: { sheetUrl: string; descriptor: SpriteSheetDescriptor };
   customPortraitSprite?: { sheetUrl: string; descriptor: SpriteSheetDescriptor };
+  /**
+   * Replaces the portrait stage (`'popover'` / `'mobile'`). Receives the built-in pixel portrait
+   * (`companion-portrait-sprite`) so the caller can show it as a fallback; omitted, the stage is the
+   * pixel portrait on its `#050814` backdrop.
+   */
+  renderPortrait?: (pixelPortrait: React.ReactNode) => React.ReactNode;
+  /** Called whenever the chat input's draft changes (typing, clearing it on send). */
+  onDraftChange?: (draft: string) => void;
   className?: string;
   'data-testid'?: string;
 }

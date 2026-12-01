@@ -335,4 +335,30 @@ describe('F21 — Hot-Swappable Pixel-Art PNG + JSON Sprite Engine', () => {
       'Second offline signal.',
     );
   });
+
+  it('popover renderPortrait replaces the portrait stage and receives the pixel portrait; onDraftChange follows the input', () => {
+    const onDraftChange = vi.fn();
+    const onSendMessage = vi.fn();
+    render(
+      <CompanionStage
+        mode="popover"
+        open
+        onSendMessage={onSendMessage}
+        onDraftChange={onDraftChange}
+        renderPortrait={(pixelPortrait) => (
+          <div data-testid="custom-portrait-stage">{pixelPortrait}</div>
+        )}
+      />,
+    );
+    const custom = screen.getByTestId('custom-portrait-stage');
+    expect(custom.querySelector('[data-testid="companion-portrait-sprite"]')).toBeTruthy();
+    expect(screen.getAllByTestId('companion-portrait-sprite')).toHaveLength(1);
+
+    const input = screen.getByLabelText('Message Frieren');
+    fireEvent.change(input, { target: { value: 'hello' } });
+    expect(onDraftChange).toHaveBeenLastCalledWith('hello');
+    fireEvent.submit(input.closest('form')!);
+    expect(onSendMessage).toHaveBeenCalledWith('hello', undefined);
+    expect(onDraftChange).toHaveBeenLastCalledWith('');
+  });
 });

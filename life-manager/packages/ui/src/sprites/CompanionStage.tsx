@@ -55,6 +55,8 @@ export function CompanionStage({
   offlineTriggerSignal,
   customMiniSprite,
   customPortraitSprite,
+  renderPortrait,
+  onDraftChange,
   className,
   'data-testid': dataTestId,
 }: CompanionStageProps) {
@@ -201,6 +203,7 @@ export function CompanionStage({
     if (!trimmed) return;
     onSendMessage?.(trimmed, pageContext);
     setDraftMessage('');
+    onDraftChange?.('');
   };
 
   // ==========================================================================
@@ -215,6 +218,19 @@ export function CompanionStage({
     animation ?? (isMobileOffline ? (activePhrase.animationHint ?? offlineAnim) : 'wind_blink_loop');
   const resolvedPortraitAnim = resolveCompanionAnimationKey(effectiveHint, 'portrait');
   const resolvedOfflineMiniAnim = resolveCompanionAnimationKey(effectiveHint, 'mini');
+
+  const pixelPortrait = (
+    <PixelSprite
+      data-testid="companion-portrait-sprite"
+      descriptor={portraitDesc}
+      sheetUrl={portraitUrl}
+      fallback={{ descriptor: FRIEREN_PORTRAIT_SPRITE, sheetUrl: FRIEREN_PORTRAIT_SHEET_URL }}
+      animation={resolvedPortraitAnim}
+      scale={intScale}
+      alt="Frieren Nocturnal Portrait"
+      onClick={isMobileOffline ? cycleOfflineMotivation : undefined}
+    />
+  );
 
   return (
     <section
@@ -305,52 +321,47 @@ export function CompanionStage({
         </div>
       )}
 
-      {/* Atmospheric REF-14 Portrait Stage */}
-      <div
-        style={{
-          position: 'relative',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '12px',
-          backgroundColor: '#050814',
-          borderBottom: `1px solid ${FUI_TOKENS.borderHairline}`,
-          borderRadius: '0px',
-        }}
-      >
-        <PixelSprite
-          data-testid="companion-portrait-sprite"
-          descriptor={portraitDesc}
-          sheetUrl={portraitUrl}
-          fallback={{ descriptor: FRIEREN_PORTRAIT_SPRITE, sheetUrl: FRIEREN_PORTRAIT_SHEET_URL }}
-          animation={resolvedPortraitAnim}
-          scale={intScale}
-          alt="Frieren Nocturnal Portrait"
-          onClick={isMobileOffline ? cycleOfflineMotivation : undefined}
-        />
+      {/* Atmospheric REF-14 Portrait Stage (or the caller's stage, given this pixel portrait as its fallback) */}
+      {renderPortrait ? (
+        renderPortrait(pixelPortrait)
+      ) : (
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '12px',
+            backgroundColor: '#050814',
+            borderBottom: `1px solid ${FUI_TOKENS.borderHairline}`,
+            borderRadius: '0px',
+          }}
+        >
+          {pixelPortrait}
 
-        {isMobileOffline && (
-          <div
-            style={{
-              position: 'absolute',
-              right: '12px',
-              bottom: '12px',
-              borderRadius: '0px',
-            }}
-          >
-            <PixelSprite
-              data-testid="companion-offline-mini-sprite"
-              descriptor={miniDesc}
-              sheetUrl={miniUrl}
-              fallback={{ descriptor: FRIEREN_MINI_SPRITE, sheetUrl: FRIEREN_MINI_SHEET_URL }}
-              animation={resolvedOfflineMiniAnim}
-              scale={2}
-              alt="Frieren Action Mini Sprite"
-              onClick={cycleOfflineMotivation}
-            />
-          </div>
-        )}
-      </div>
+          {isMobileOffline && (
+            <div
+              style={{
+                position: 'absolute',
+                right: '12px',
+                bottom: '12px',
+                borderRadius: '0px',
+              }}
+            >
+              <PixelSprite
+                data-testid="companion-offline-mini-sprite"
+                descriptor={miniDesc}
+                sheetUrl={miniUrl}
+                fallback={{ descriptor: FRIEREN_MINI_SPRITE, sheetUrl: FRIEREN_MINI_SHEET_URL }}
+                animation={resolvedOfflineMiniAnim}
+                scale={2}
+                alt="Frieren Action Mini Sprite"
+                onClick={cycleOfflineMotivation}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Proactive Nudges Strip */}
       {nudges.length > 0 && (
@@ -577,7 +588,10 @@ export function CompanionStage({
                   aria-label="Message Frieren"
                   placeholder="Ask Frieren or issue an /mcp command..."
                   value={draftMessage}
-                  onChange={(e) => setDraftMessage(e.target.value)}
+                  onChange={(e) => {
+                    setDraftMessage(e.target.value);
+                    onDraftChange?.(e.target.value);
+                  }}
                   disabled={isStreaming}
                 />
               </div>

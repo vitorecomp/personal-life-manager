@@ -1250,13 +1250,18 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
       await waitForAppReady(page, `${E2E_URLS.baseUrl}/dashboard`);
 
       await page.keyboard.press('Control+j');
+      // The mesh avatar mounts once its lazy chunk has loaded; the pixel portrait at once.
+      await page
+        .locator('[data-testid="companion-mesh-avatar"], [data-testid="companion-portrait-sprite"]')
+        .first()
+        .waitFor({ state: 'attached', timeout: 15_000 });
 
       const popoverAudit = await page.evaluate(() => {
         const popover = document.querySelector(
           '[data-testid="companion-stage-popover"], [data-fui="companion-stage"][data-mode="popover"], [role="dialog"]',
         );
         const portrait = document.querySelector(
-          '[data-testid="companion-portrait-sprite"], [data-testid="companion-stage-popover"] canvas, [data-testid="companion-stage-popover"] img',
+          '[data-testid="companion-mesh-avatar"], [data-testid="companion-portrait-sprite"], [data-testid="companion-stage-popover"] canvas, [data-testid="companion-stage-popover"] img',
         );
         return {
           hasPopover: Boolean(popover),
@@ -1266,6 +1271,32 @@ test.describe('Tier 1 — Area B: HUD Loaders, Web SPA Shell, Hermes, Knights & 
 
       expect(popoverAudit.hasPopover).toBe(true);
       expect(popoverAudit.hasPortraitSprite).toBe(true);
+
+      // The 360px avatar stage: with a mesh avatar configured, Chromium (WebGL2 via SwiftShader)
+      // plays it, a smooth canvas and no pixel fallback; without one, the pixel portrait.
+      const stage = page.getByTestId('companion-avatar-stage');
+      await expect(stage).toBeVisible();
+      expect((await stage.boundingBox())?.height).toBeCloseTo(360, 0);
+      if ((await stage.getAttribute('data-avatar-configured')) === 'true') {
+        await expect(stage).toHaveAttribute('data-avatar-mode', 'mesh');
+        const mesh = page.getByTestId('companion-mesh-avatar');
+        await expect(mesh).toHaveAttribute('data-mesh-avatar-ready', 'true', { timeout: 30_000 });
+        const canvas = await mesh.evaluate((el) => {
+          const c = el.querySelector('mesh-avatar')?.shadowRoot?.querySelector('canvas');
+          return c ? { width: c.width, height: c.height, rendering: getComputedStyle(c).imageRendering } : null;
+        });
+        expect(canvas).not.toBeNull();
+        expect(canvas!.width).toBeGreaterThan(0);
+        expect(canvas!.rendering).not.toBe('pixelated');
+        await expect(page.getByTestId('companion-portrait-sprite')).toHaveCount(0);
+      } else {
+        await expect(stage).toHaveAttribute('data-avatar-mode', 'pixel');
+        await expect(stage.getByTestId('companion-portrait-sprite')).toBeVisible();
+        await expect(page.getByTestId('companion-mesh-avatar')).toHaveCount(0);
+      }
+
+      const spriteAudit = await auditPixelatedSprites(page);
+      expect(spriteAudit.violations).toEqual([]);
 
       const radiusAudit = await auditZeroBorderRadius(page);
       expect(radiusAudit.violations).toEqual([]);

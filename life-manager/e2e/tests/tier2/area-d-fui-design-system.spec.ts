@@ -434,6 +434,24 @@ test.describe('Area D Tier 2 — @hermes/ui FUI Design System, Logo, Sprites & C
       expect(violatingSprites.spriteCount).toBeGreaterThanOrEqual(1);
       expect(violatingSprites.violations.length).toBeGreaterThanOrEqual(1);
       expect(violatingSprites.violations[0]?.imageRendering).toContain('auto');
+
+      // The popup's mesh avatar and its backdrop are deliberately smooth and skipped; a smooth
+      // pixel sprite next to them is still flagged.
+      await page.setContent(`<!doctype html><html><body style="background:#08080B">
+        <section data-fui="companion-stage" data-testid="companion-stage-popover">
+          <div data-testid="companion-avatar-stage" style="position:relative;width:420px;height:360px">
+            <div data-avatar-backdrop="smooth" style="position:absolute;inset:0;background-image:url('/frieren-backdrop.png')"></div>
+            <div data-testid="companion-mesh-avatar" data-mesh-avatar="smooth" style="position:absolute;inset:0">
+              <canvas data-testid="companion-mesh-canvas" width="837" height="901" style="width:418px;height:450px;image-rendering:auto"></canvas>
+            </div>
+          </div>
+        </section>
+        <canvas data-testid="companion-mini-sprite" data-sprite="frieren-mini" width="32" height="32" style="width:64px;height:64px;image-rendering:auto"></canvas>
+      </body></html>`);
+      const smoothSprites = await auditPixelatedSprites(page);
+      expect(smoothSprites.spriteCount).toBe(1);
+      expect(smoothSprites.violations).toHaveLength(1);
+      expect(smoothSprites.violations[0]?.tag).toBe('canvas');
     },
   );
 

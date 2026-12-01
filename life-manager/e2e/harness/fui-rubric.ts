@@ -778,6 +778,12 @@ export async function auditPixelatedSprites(
 
     const VALID_IR = new Set(['pixelated', 'crisp-edges', '-webkit-optimize-contrast']);
 
+    // The Cmd+J popup's mesh avatar (WebGL2, `data-mesh-avatar`) and its ink-splash backdrop
+    // (`data-avatar-backdrop`) are the deliberately smooth pictures of the app: not pixel sprites.
+    // The pixel portrait that replaces them as a fallback is still audited.
+    const isDeliberatelySmooth = (el: Element): boolean =>
+      Boolean(el.closest('[data-mesh-avatar], [data-avatar-backdrop]'));
+
     const isVectorSvgImg = (el: Element): boolean => {
       if (el.tagName.toLowerCase() !== 'img') return false;
       const srcAttr = (el.getAttribute('src') || '').trim();
@@ -864,7 +870,7 @@ export async function auditPixelatedSprites(
 
     for (const el of allElements) {
       const tag = el.tagName.toLowerCase();
-      if (isVectorSvgImg(el)) continue;
+      if (isVectorSvgImg(el) || isDeliberatelySmooth(el)) continue;
 
       const hasAttr = SPRITE_ATTRS.some((a) => el.hasAttribute(a));
       const normId = getNormalizedIdentity(el);
@@ -900,7 +906,7 @@ export async function auditPixelatedSprites(
       }
 
       const descendants = Array.from(el.querySelectorAll('canvas, img')).filter((d) => {
-        if (isVectorSvgImg(d)) return false;
+        if (isVectorSvgImg(d) || isDeliberatelySmooth(d)) return false;
         const dNorm = getNormalizedIdentity(d);
         return (
           !NON_SPRITE_CHART_RE.test(dNorm) &&
@@ -917,6 +923,7 @@ export async function auditPixelatedSprites(
       const bgDescendants = Array.from(el.querySelectorAll('*')).filter(
         (d) =>
           window.getComputedStyle(d).backgroundImage.includes('url(') &&
+          !isDeliberatelySmooth(d) &&
           !isInsideNonSpriteChart(d) &&
           isVisible(d).ok,
       );

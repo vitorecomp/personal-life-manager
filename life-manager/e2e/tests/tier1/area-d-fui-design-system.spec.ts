@@ -575,6 +575,21 @@ test.describe('Area D Tier 1 — @hermes/ui FUI Design System, Aperture Logo, Sp
       expect(stageSrc).toContain("{mode === 'popover' && onExpandToHermes && (");
       expect(stageSrc).toContain('data-testid="companion-expand-hermes"');
       expect(stageSrc).toContain('Expand in Full Hermes View ↗');
+      // The web popup's stage takes over the portrait slot and keeps the pixel portrait as its fallback.
+      expect(stageSrc).toContain('renderPortrait(pixelPortrait)');
+
+      const avatarDir = path.join(E2E_PATHS.repoRoot, 'apps', 'web', 'src', 'features', 'companion', 'avatar');
+      const avatarStageSrc = fs.readFileSync(path.join(avatarDir, 'CompanionAvatarStage.tsx'), 'utf8');
+      const meshViewSrc = fs.readFileSync(path.join(avatarDir, 'MeshAvatarView.tsx'), 'utf8');
+      // The player is a lazy chunk, mounted only with a configured avatar URL and WebGL2.
+      expect(avatarStageSrc).toContain("lazy(() => import('./MeshAvatarView'))");
+      expect(avatarStageSrc).toContain('const meshMode = Boolean(src) && !failed && supportsWebGL2();');
+      expect(avatarStageSrc).toContain('data-testid="companion-avatar-stage"');
+      expect(avatarStageSrc).toContain("borderRadius: '0px'");
+      expect(avatarStageSrc).not.toMatch(/borderRadius:\s*'(?!0px)/);
+      expect(meshViewSrc).toContain('data-testid="companion-mesh-avatar"');
+      expect(meshViewSrc).toContain('data-mesh-avatar="smooth"');
+      expect(meshViewSrc).toContain('src={src}');
     },
   );
 

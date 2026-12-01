@@ -7,10 +7,18 @@ import {
   auditZeroBorderRadius,
   createApiClient,
   ensureStackReady,
+  mockDailyClose,
+  mockDailyDates,
   uniqueId,
   unwrapList,
   waitForAppReady,
 } from '../../harness';
+
+/** The mock market-data server's last daily close of `providerSymbol`, in cents. */
+function mockLastCloseCents(providerSymbol: string): number {
+  const dates = mockDailyDates();
+  return Math.round((mockDailyClose(providerSymbol, dates[dates.length - 1]) as number) * 100);
+}
 
 function unwrapEntity<T = any>(resOrBody: any, keys: string[] = []): T {
   const body =
@@ -159,20 +167,41 @@ test.describe('Area C Tier 1 — Finance Operator, Waffle Allocation, Macro Spen
           await api.delete(`/finance/assets/${asset.id}`);
         });
 
+        // Before any market data is stored the candles are synthesised.
+        const before = unwrapEntity(await api.get(`/finance/assets/${asset.id}/candles?range=1M`));
+        expect(before.quote_source).toBe('synthetic_fallback');
+
+        // With MARKET_DATA_URL on (the harness's mock Yahoo), the quote refresh is the market refresh.
         const refreshRes = await api.post('/finance/quotes/refresh', {});
         expect(refreshRes.status).toBe(200);
         const refresh = unwrapEntity(refreshRes);
-        expect(Number(refresh.fx_usd_brl)).toBeGreaterThan(0);
-        expect(typeof refresh.fx_source).toBe('string');
+        expect(refresh.fx_source).toBe('yahoo');
+        const fxDates = mockDailyDates();
+        expect(Number(refresh.fx_usd_brl)).toBeCloseTo(mockDailyClose('BRL=X', fxDates[fxDates.length - 1]) as number, 4);
+        expect(Number(refresh.refreshed_count)).toBeGreaterThan(0);
         expect(refresh.refreshed_at).toBeTruthy();
+
+        const refreshed = unwrapEntity(await api.get(`/finance/assets/${asset.id}`), ['asset']);
+        expect(refreshed.quote_source).toBe('yahoo');
+        expect(Number(refreshed.current_price_cents)).toBe(mockLastCloseCents(`${sym}.SA`));
 
         const candlesRes = await api.get(`/finance/assets/${asset.id}/candles?range=1M`);
         expect(candlesRes.status).toBe(200);
         const candlesBody = unwrapEntity(candlesRes);
         expect(candlesBody.symbol).toBe(sym);
-        expect(Array.isArray(candlesBody.candles)).toBe(true);
+        expect(candlesBody.quote_source).toBe('yahoo');
+        expect(candlesBody.candles.length).toBeGreaterThan(15);
         for (const bar of candlesBody.candles) {
           expect(Number(bar.high_cents)).toBeGreaterThanOrEqual(Number(bar.low_cents));
+        }
+        expect(Number(candlesBody.candles[candlesBody.candles.length - 1].close_cents)).toBe(
+          mockLastCloseCents(`${sym}.SA`),
+        );
+        // 1D/7D come from the 15-minute bars, ALL from daily bars (weekly beyond two years).
+        for (const range of ['1D', '7D', '1Y', 'ALL']) {
+          const r = unwrapEntity(await api.get(`/finance/assets/${asset.id}/candles?range=${range}`));
+          expect(r.quote_source, range).toBe('yahoo');
+          expect(r.candles.length, range).toBeGreaterThan(0);
         }
       } finally {
         await cleanup.runAll();
@@ -473,20 +502,20 @@ test.describe('Area C Tier 1 — Finance Operator, Waffle Allocation, Macro Spen
           await api.delete(`/finance/assets/${asset.id}`);
         });
 
+        const refresh = await api.post('/finance/market/refresh', { symbols: [sym] });
+        expect(refresh.status).toBe(200);
+        expect(refresh.json.refreshed).toBe(1);
+
         await waitForAppReady(page, `${E2E_URLS.baseUrl}/finance`);
 
-        const assetTrigger = page.getByText(sym).first();
-        if ((await assetTrigger.count()) > 0) {
-          await assetTrigger.click();
-        }
-
-        const candleChart = page.locator('[data-testid="candlestick-chart"], [data-fui="candlestick-chart"]');
-        if ((await candleChart.count()) > 0) {
-          const range7d = page.locator('[data-candle-range="7D"]').first();
-          if ((await range7d.count()) > 0) {
-            await range7d.click();
-          }
-        }
+        // The main page keeps its SVG chart; it now draws the stored Yahoo candles.
+        await page.locator(`[data-testid="holding-row-${sym}"]`).click();
+        await expect(page.locator('[data-testid="finance-candle-source-tag"]')).toHaveText('SOURCE // YAHOO');
+        const candleChart = page.locator('[data-fui="candlestick-chart"]').first();
+        await expect(candleChart).toHaveAttribute('data-symbol', sym);
+        await expect.poll(async () => candleChart.locator('[data-candle]').count()).toBeGreaterThan(0);
+        await page.locator('[data-candle-range="7D"]').first().click();
+        await expect.poll(async () => candleChart.locator('[data-candle]').count()).toBeGreaterThan(0);
 
         const updatedThesis = 'Updated Q4 thesis: strong ROIC expansion.';
         const putRes = await api.put(`/finance/assets/${asset.id}`, {
@@ -697,15 +726,37 @@ test.describe('Area C Tier 1 — Finance Operator, Waffle Allocation, Macro Spen
           await api.delete(`/finance/assets/${assetA.id}`);
         });
 
+        // Stock Cycle draws real candles (`/api/finance/market/candles`): fetch both from the mock.
+        const refresh = await api.post('/finance/market/refresh', { symbols: [symA, symB] });
+        expect(refresh.status).toBe(200);
+        expect(refresh.json.refreshed).toBe(2);
+
         await waitForAppReady(page, `${E2E_URLS.baseUrl}/finance`);
 
-        // 1. Verify Finance sub-navigation items "Retirement" and "Stock Cycle" are visible in the left sidebar
+        // 1. Finance sub-navigation: "Retirement", "Stock Cycle" and "Portfolio", in that order
         const retirementLink = page.locator('[data-testid="nav-link-finance-retirement"]');
         const stockCycleLink = page.locator('[data-testid="nav-link-finance-stock-cycle"]');
+        const portfolioLink = page.locator('[data-testid="nav-link-finance-portfolio"]');
         await expect(retirementLink).toBeVisible();
         await expect(stockCycleLink).toBeVisible();
+        await expect(portfolioLink).toBeVisible();
         await expect(retirementLink).toContainText('Retirement');
         await expect(stockCycleLink).toContainText('Stock Cycle');
+        await expect(portfolioLink).toContainText('Portfolio');
+        const subNavOrder = await page
+          .locator('[data-testid^="nav-link-finance-"]')
+          .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+        expect(subNavOrder).toEqual([
+          'nav-link-finance-retirement',
+          'nav-link-finance-stock-cycle',
+          'nav-link-finance-portfolio',
+        ]);
+
+        // "Portfolio" opens the portfolio view
+        await portfolioLink.click();
+        await expect(page).toHaveURL(/\/finance\/portfolio$/);
+        await expect(page.locator('[data-testid="portfolio-page"]')).toBeVisible();
+        await expect(page.locator('[data-testid="portfolio-header"]')).toBeVisible();
 
         // 2. Clicking "Retirement" renders the existing FinanceView (finance-page)
         await retirementLink.click();
@@ -736,9 +787,13 @@ test.describe('Area C Tier 1 — Finance Operator, Waffle Allocation, Macro Spen
         await combineOptionBtn.click();
         await expect(candleChart).toHaveAttribute('data-symbol', /COMBINED/);
 
-        // Verify candles exist in SVG and FUI rubric laws pass
-        const candleCount = await candleChart.locator('[data-candle]').count();
-        expect(candleCount).toBeGreaterThan(0);
+        // Candles are drawn on canvas by Lightweight Charts: the container reports how many
+        await expect(candleChart).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+        await expect
+          .poll(async () => Number(await candleChart.getAttribute('data-candle-count')))
+          .toBeGreaterThan(0);
+        expect(await candleChart.locator('[data-chart-part="canvas"] canvas').count()).toBeGreaterThan(0);
+        await expect(candleChart.locator('[data-candle]')).toHaveCount(0);
 
         const [radiusAudit, fontAudit] = await Promise.all([
           auditZeroBorderRadius(page),

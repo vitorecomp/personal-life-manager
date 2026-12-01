@@ -426,7 +426,11 @@ test.describe('Tier 1 — Area B: AI Gateway, /mcp Autonomy & Agent Studio Knigh
 
         const tools = await mcp.listTools();
         expect(tools.status).toBe(200);
-        expect(tools.length).toBeGreaterThanOrEqual(25);
+        // The full catalog: 61 tools + the finance read tools for positions and market candles.
+        expect(tools.length).toBe(63);
+        expect(tools.map((t) => t.name)).toEqual(
+          expect.arrayContaining(['finance_get_positions', 'finance_get_market_candles']),
+        );
 
         for (const tool of tools) {
           expect(typeof tool.name).toBe('string');

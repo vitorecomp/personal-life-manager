@@ -125,6 +125,8 @@ test.describe('Area A Tier 1 — Static SPA Serving, OpenAPI 3.1 & Operator Auth
         '/monitor?deck=wealth-fire&pinned=1',
         '/goals/cycles/2026',
         '/courses/rust-2024/lessons/1',
+        '/finance/portfolio',
+        '/finance/stock-cycle?symbol=PETR4',
         '/unknown-client-deep-link',
       ];
 
@@ -224,6 +226,17 @@ test.describe('Area A Tier 1 — Static SPA Serving, OpenAPI 3.1 & Operator Auth
         '/api/finance/allocation',
         '/api/finance/monthly-plans',
         '/api/finance/retirement',
+        '/api/finance/market/candles',
+        '/api/finance/market/refresh',
+        '/api/finance/transactions',
+        '/api/finance/transactions/{id}',
+        '/api/finance/transactions/import',
+        '/api/finance/transactions/imports',
+        '/api/finance/transactions/imports/{batch_id}',
+        '/api/finance/transactions/template.csv',
+        '/api/finance/portfolio/positions',
+        '/api/finance/portfolio/history',
+        '/api/finance/portfolio/allocation-history',
       ];
 
       for (const expectedPath of requiredDomainPaths) {

@@ -5,10 +5,13 @@ import {
   auditInteractiveFontFloor,
   auditZeroBorderRadius,
   createApiClient,
+  UNREACHABLE_MARKET_DATA_URL,
+  createScratchDatabase,
   ensureStackReady,
   uniqueId,
   unwrapList,
   waitForAppReady,
+  withIsolatedBackend,
 } from '../../harness';
 
 function unwrapEntity<T = any>(resOrBody: any, keys: string[] = []): T {
@@ -288,6 +291,7 @@ test.describe('Area C Tier 2 — Finance Operator, Waffle, Rebalancer & FIRE Bou
     '[T2][F17] Quote refresh offline resilience and non-existent asset 404 handling',
     { tag: ['@tier2', '@F17'] },
     async () => {
+      test.setTimeout(120_000);
       const api = createApiClient();
       const missingUuid = '01932b7c-0000-7000-8000-000000009999';
 
@@ -297,9 +301,57 @@ test.describe('Area C Tier 2 — Finance Operator, Waffle, Rebalancer & FIRE Bou
       const getMissingCandles = await api.get(`/finance/assets/${missingUuid}/candles`);
       expect(getMissingCandles.status).toBe(404);
 
-      const refreshRes = await api.post('/finance/quotes/refresh', {});
-      expect(refreshRes.status).toBe(200);
-      expect(Number(refreshRes.json.fx_usd_brl)).toBeGreaterThan(0);
+      // Providers offline: a backend whose Yahoo / BCB / Tesouro URLs refuse connections (on its
+      // own scratch database, so a refresh only retries a handful of symbols).
+      const db = await createScratchDatabase('offline');
+      try {
+        await withIsolatedBackend(
+          {
+            DATABASE_URL: db.url,
+            MARKET_DATA_URL: UNREACHABLE_MARKET_DATA_URL,
+            BCB_SGS_URL: UNREACHABLE_MARKET_DATA_URL,
+            TESOURO_PRICES_URL: `${UNREACHABLE_MARKET_DATA_URL}/tesouro.csv`,
+          },
+          async ({ apiBaseUrl }) => {
+            const offline = createApiClient(apiBaseUrl);
+            const sym = uniqueSymbol('OFFL');
+            const created = unwrapEntity(
+              await offline.post('/finance/assets', {
+                symbol: sym,
+                name: 'Offline Quote S.A.',
+                asset_class: 'br_equity',
+                currency: 'BRL',
+                in_portfolio: true,
+                quantity: '10.00',
+                avg_cost_cents: 4000,
+                current_price_cents: 4321,
+              }),
+              ['asset'],
+            );
+
+            const market = await offline.post('/finance/market/refresh', { symbols: [sym] });
+            expect(market.status).toBe(200);
+            expect(market.json.refreshed).toBe(0);
+            expect(market.json.failed.map((f: any) => f.symbol)).toEqual([`${sym}.SA`]);
+            expect(market.json.failed[0].error).toMatch(/request failed|timed out|HTTP/i);
+
+            const refreshRes = await offline.post('/finance/quotes/refresh', {});
+            expect(refreshRes.status).toBe(200);
+            expect(Number(refreshRes.json.fx_usd_brl)).toBeGreaterThan(0);
+            expect(refreshRes.json.refreshed_count).toBe(0);
+
+            // Cached fallback: the manual price stays, candles stay synthetic.
+            const after = unwrapEntity(await offline.get(`/finance/assets/${created.id}`), ['asset']);
+            expect(Number(after.current_price_cents)).toBe(4321);
+            const candles = unwrapEntity(await offline.get(`/finance/assets/${created.id}/candles?range=1M`));
+            expect(candles.quote_source).toBe('synthetic_fallback');
+            const positions = (await offline.get('/finance/portfolio/positions')).json;
+            expect(positions.positions[0]).toMatchObject({ symbol: sym, price_cents: 4321 });
+          },
+        );
+      } finally {
+        await db.drop();
+      }
     },
   );
 

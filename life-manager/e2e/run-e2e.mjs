@@ -3271,9 +3271,9 @@ test('[T1][F10] mcp-helpers.ts & mock-hermes-gateway.ts & mock-probe-target.ts',
       const runRes = await fetch(\`\${gw.baseV1Url}/runs\`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Hermes-Session-Key': 'knight-01' },
-        body: JSON.stringify({ prompt: 'Audit portfolio' }),
+        body: JSON.stringify({ input: 'Audit portfolio' }),
       });
-      expect(runRes.status).toBe(200);
+      expect(runRes.status).toBe(202);
       const runJson = await runRes.json();
       expect(runJson.run_id).toBeTruthy();
 

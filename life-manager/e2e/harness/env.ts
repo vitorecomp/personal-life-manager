@@ -5,6 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { startMockMarketData, type MockMarketDataHandle } from './mock-market-data';
 
 export interface E2ePaths {
   repoRoot: string;
@@ -751,7 +752,63 @@ export function buildDefaultBackendEnv(
     // Gateway keys are only ever sent to the mock gateway or an unreachable port.
     HERMES_GATEWAY_API_KEY: '',
     HERMES_API_KEY: '',
+    ...marketDataEnv(managedMarketMock?.url ?? null),
   };
+}
+
+/**
+ * Market-data settings of every harness-started backend. The server's dotenv fills keys the
+ * process env leaves unset from the repo-root `.env`, whose real Yahoo / BCB / Tesouro URLs must
+ * never reach a test: all three are pinned to the harness's mock market-data server (or, before
+ * it runs, to the discard port, which refuses connections), with a refresh interval long enough
+ * that specs trigger refreshes explicitly (`POST /api/finance/market/refresh`). The legacy quote
+ * and FX endpoints are emptied for the same reason unless the caller's environment sets them.
+ */
+export function marketDataEnv(mockBaseUrl: string | null): Record<string, string> {
+  const base = (mockBaseUrl ?? UNREACHABLE_MARKET_DATA_URL).replace(/\/+$/, '');
+  return {
+    MARKET_DATA_URL: base,
+    BCB_SGS_URL: base,
+    TESOURO_PRICES_URL: `${base}/tesouro/PrecoTaxaTesouroDireto.csv`,
+    MARKET_REFRESH_SECS: '86400',
+    QUOTE_API_URL: process.env.QUOTE_API_URL ?? '',
+    FX_API_URL: process.env.FX_API_URL ?? '',
+  };
+}
+
+/** Port 9 (discard): connections are refused, so a misconfigured backend fails fast and offline. */
+export const UNREACHABLE_MARKET_DATA_URL = 'http://127.0.0.1:9';
+
+let managedMarketMock: MockMarketDataHandle | null = null;
+let managedMarketMockPromise: Promise<MockMarketDataHandle> | null = null;
+
+/**
+ * The worker's mock market-data server (Yahoo chart API, BCB SGS, Tesouro CSV), started on first
+ * use and shared by the managed backend and every isolated backend. `preferredPort` re-binds the
+ * port a still-running managed backend was started with (after a worker restart).
+ */
+export async function ensureMarketDataMock(preferredPort?: number): Promise<MockMarketDataHandle> {
+  if (managedMarketMock) return managedMarketMock;
+  if (!managedMarketMockPromise) {
+    managedMarketMockPromise = (async () => {
+      let handle: MockMarketDataHandle;
+      try {
+        handle = await startMockMarketData(preferredPort ? { port: preferredPort } : {});
+      } catch {
+        handle = await startMockMarketData();
+      }
+      managedMarketMock = handle;
+      return handle;
+    })().finally(() => {
+      managedMarketMockPromise = null;
+    });
+  }
+  return managedMarketMockPromise;
+}
+
+/** The running mock market-data server of this worker (null before any backend started). */
+export function getMarketDataMock(): MockMarketDataHandle | null {
+  return managedMarketMock;
 }
 
 /**
@@ -777,6 +834,17 @@ function getManagedServerStatePath(): string | null {
   const root = process.env.E2E_RUN_FIXTURE_ROOT;
   if (!root) return null;
   return path.join(root, 'managed-server.json');
+}
+
+function readManagedMarketMockPort(): number | undefined {
+  const statePath = getManagedServerStatePath();
+  if (!statePath || !fs.existsSync(statePath)) return undefined;
+  try {
+    const port = Number(JSON.parse(fs.readFileSync(statePath, 'utf8'))?.marketMockPort);
+    return Number.isInteger(port) && port > 0 ? port : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function isVerifiedManagedBackendForCurrentRun(baseUrl: string): boolean {
@@ -924,6 +992,7 @@ async function startManagedBackend(baseUrl: string): Promise<void> {
   const parsed = new URL(baseUrl);
   const host = parsed.hostname || '127.0.0.1';
   const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  const marketMock = await ensureMarketDataMock();
   const childEnv = buildDefaultBackendEnv(port, host);
   const binPath = resolveBackendBinary();
   const backendDir = path.join(E2E_PATHS.repoRoot, 'backend');
@@ -981,6 +1050,7 @@ async function startManagedBackend(baseUrl: string): Promise<void> {
                 secondBrainDir: childEnv.SECOND_BRAIN_DIR,
                 youtubeListsDb: childEnv.YOUTUBE_LISTS_DB,
                 youtubeListsNotesDir: childEnv.YOUTUBE_LISTS_NOTES_DIR,
+                marketMockPort: marketMock.port,
               },
               null,
               2,
@@ -1131,6 +1201,9 @@ export async function ensureStackReady(options?: {
         `[E2E-SAFETY-GUARD] R3: Refusing to reuse unverified server already listening at ${baseUrl}/api/health whose environment the harness cannot vouch for. Stop the existing server on ${baseUrl}, or set E2E_ALLOW_EXTERNAL_SERVER=true if you intentionally started an isolated test server with safe temp paths.`,
       );
     }
+    // A managed backend that outlived its worker still points at the mock market-data port it
+    // was started with: serve it again there.
+    await ensureMarketDataMock(readManagedMarketMockPort());
   } else {
     if (process.env.E2E_AUTO_START === 'false') {
       throw new Error(
@@ -1198,12 +1271,32 @@ export async function stopManagedStack(): Promise<void> {
     }
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+  if (managedMarketMock) {
+    const mock = managedMarketMock;
+    managedMarketMock = null;
+    await mock.close();
+  }
 }
 
-export async function withIsolatedBackend(
+export interface IsolatedBackendHandle {
+  baseUrl: string;
+  apiBaseUrl: string;
+  mcpUrl: string;
+  /** The child's environment (after overrides). */
+  env: Record<string, string>;
+  /** Last 8 KiB of the child's stdout/stderr. */
+  readonly output: string;
+  stop: () => Promise<void>;
+}
+
+/**
+ * Starts a backend on a free port with `overrides` on top of the harness defaults (temp vault,
+ * mock market data, ...) and returns once `/api/health` answers. The caller must `stop()` it;
+ * {@link withIsolatedBackend} does that around a callback.
+ */
+export async function startIsolatedBackend(
   overrides: Record<string, string>,
-  fn: (ctx: { baseUrl: string; apiBaseUrl: string; mcpUrl: string }) => Promise<void>,
-): Promise<void> {
+): Promise<IsolatedBackendHandle> {
   ensureRunFixtureEnv();
 
   // R2: Validate any path overrides BEFORE resolving binary, creating temp dirs, or spawning
@@ -1221,6 +1314,7 @@ export async function withIsolatedBackend(
   }
 
   const binPath = resolveBackendBinary();
+  await ensureMarketDataMock();
   const host = overrides.HOST || '127.0.0.1';
   const port = overrides.PORT ? Number(overrides.PORT) : await allocateFreePort(host);
   const portStr = String(port);
@@ -1230,6 +1324,19 @@ export async function withIsolatedBackend(
 
   let tempVaultDir: string | null = null;
   let child: ChildProcess | null = null;
+  let outputTail = '';
+  let stopped = false;
+
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    if (child) {
+      await terminateChildProcess(child, 3_000);
+    }
+    if (tempVaultDir) {
+      fs.rmSync(tempVaultDir, { recursive: true, force: true });
+    }
+  };
 
   try {
     if (!overrides.SECOND_BRAIN_DIR) {
@@ -1263,7 +1370,6 @@ export async function withIsolatedBackend(
       'withIsolatedBackend.YOUTUBE_LISTS_NOTES_DIR',
     );
 
-    let outputTail = '';
     const appendLog = (chunk: Buffer | string) => {
       outputTail = (outputTail + chunk.toString()).slice(-8192);
     };
@@ -1310,17 +1416,91 @@ export async function withIsolatedBackend(
       );
     }
 
-    await fn({
+    return {
       baseUrl,
       apiBaseUrl: `${baseUrl}/api`,
       mcpUrl: `${baseUrl}/mcp`,
+      env: mergedEnv,
+      get output(): string {
+        return outputTail;
+      },
+      stop,
+    };
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+}
+
+export async function withIsolatedBackend(
+  overrides: Record<string, string>,
+  fn: (ctx: { baseUrl: string; apiBaseUrl: string; mcpUrl: string }) => Promise<void>,
+): Promise<void> {
+  const backend = await startIsolatedBackend(overrides);
+  try {
+    await fn({
+      baseUrl: backend.baseUrl,
+      apiBaseUrl: backend.apiBaseUrl,
+      mcpUrl: backend.mcpUrl,
     });
   } finally {
-    if (child) {
-      await terminateChildProcess(child, 3_000);
-    }
-    if (tempVaultDir) {
-      fs.rmSync(tempVaultDir, { recursive: true, force: true });
-    }
+    await backend.stop();
   }
+}
+
+const SCRATCH_DB_PREFIX = 'hermes_e2e_scratch_';
+
+export interface ScratchDatabase {
+  name: string;
+  /** DATABASE_URL of the new, empty database (the backend migrates it on start). */
+  url: string;
+  drop: () => Promise<void>;
+}
+
+function runPsql(adminUrl: string, sql: string): void {
+  try {
+    execFileSync('psql', [adminUrl, '-v', 'ON_ERROR_STOP=1', '-q', '-c', sql], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PGCONNECT_TIMEOUT: '10' },
+      timeout: 60_000,
+    });
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') {
+      throw new Error(
+        'createScratchDatabase needs the PostgreSQL client (`psql`) on PATH to create a throwaway database next to DATABASE_URL.',
+      );
+    }
+    const stderr = err?.stderr ? String(err.stderr) : String(err?.message || err);
+    throw new Error(`psql failed (${sql.split(' ').slice(0, 3).join(' ')} ...): ${stderr.trim()}`);
+  }
+}
+
+/**
+ * Creates an empty database on the PostgreSQL server of DATABASE_URL (for specs that need a
+ * deterministic, empty Life Ops state, e.g. empty finance screens and fixed import results) and
+ * returns its URL. Only `hermes_e2e_scratch_*` names are ever created or dropped.
+ */
+export async function createScratchDatabase(label = 'db'): Promise<ScratchDatabase> {
+  ensureRunFixtureEnv();
+  const adminUrl =
+    process.env.DATABASE_URL || 'postgres://hermes:hermes@127.0.0.1:5432/hermes_os';
+  if (adminUrl.includes('hermes_os_preview')) {
+    throw new Error('[E2E-SAFETY-GUARD] Rule 7: Refusing to use user preview database "hermes_os_preview".');
+  }
+  const safeLabel = label.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'db';
+  const name = `${SCRATCH_DB_PREFIX}${safeLabel}_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  runPsql(adminUrl, `CREATE DATABASE "${name}"`);
+  const parsed = new URL(adminUrl);
+  parsed.pathname = `/${name}`;
+  let dropped = false;
+  return {
+    name,
+    url: parsed.toString(),
+    drop: async () => {
+      if (dropped) return;
+      dropped = true;
+      if (!name.startsWith(SCRATCH_DB_PREFIX)) return;
+      runPsql(adminUrl, `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    },
+  };
 }

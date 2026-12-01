@@ -495,6 +495,11 @@ describe('Personal Life Manager Web SPA — Sub-Milestone M4A (F23, F24, F27)', 
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     expect(screen.getByTestId('companion-stage-popover')).toBeTruthy();
     expect(screen.getByTestId('companion-page-context').textContent).toContain('CTX // /todos');
+    // The 360px avatar stage; jsdom has no WebGL2, so it shows the pixel portrait.
+    const avatarStage = screen.getByTestId('companion-avatar-stage');
+    expect(avatarStage.getAttribute('data-avatar-mode')).toBe('pixel');
+    expect(avatarStage.querySelector('[data-testid="companion-portrait-sprite"]')).toBeTruthy();
+    expect(screen.queryByTestId('companion-mesh-avatar')).toBeNull();
 
     // Close on Escape
     fireEvent.keyDown(window, { key: 'Escape' });

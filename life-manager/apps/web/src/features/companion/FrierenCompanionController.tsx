@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CompanionStage,
@@ -7,11 +7,16 @@ import {
   type CompanionUndoAction,
 } from '@hermes/ui';
 import { apiGet, apiPost, unwrapList, UUID_RE } from '../../shared/api/http';
+import { subscribeToEventStream } from '../../shared/api/useEventStream';
 import { streamHermesChat } from '../hermes';
 import { dismissCompanionNudge } from './api';
 import { COMPANION_NUDGES_QUERY_KEY, useCompanionNudges } from './useCompanionNudges';
 import type { HermesSessionRecord, McpUndoRecord, PendingApprovalRecord } from '../hermes';
 import { useAppStore } from '../../shared/store/appStore';
+import { CompanionAvatarStage } from './avatar/CompanionAvatarStage';
+import { COMPANION_MESH_AVATAR_SRC } from './avatar/meshAvatarSource';
+import { hasUrgentSignal, isTaskCompletionEvent } from './companionMood';
+import { useCompanionMood, useNewIds, usePrefersReducedMotion } from './useCompanionMood';
 
 export interface FrierenCompanionControllerProps {
   pathname: string;
@@ -116,7 +121,7 @@ export function FrierenCompanionController({
   const nudges = useCompanionNudges();
 
   // Pending Tier 3 MCP approvals
-  const { data: rawApprovals = [] } = useQuery({
+  const { data: approvalsData } = useQuery({
     queryKey: ['mcp-approvals'],
     queryFn: async () => {
       try {
@@ -128,8 +133,10 @@ export function FrierenCompanionController({
     },
   });
 
+  const rawApprovals = approvalsData ?? [];
+
   // Tier 2 MCP Undo actions
-  const { data: rawUndos = [] } = useQuery({
+  const { data: undosData } = useQuery({
     queryKey: ['mcp-undo'],
     queryFn: async () => {
       try {
@@ -140,6 +147,55 @@ export function FrierenCompanionController({
       }
     },
   });
+
+  const rawUndos = undosData ?? [];
+
+  // The stage's avatar reacts to what the popup already knows (see companionMood.ts).
+  const reducedMotion = usePrefersReducedMotion();
+  const pendingApprovalCount = (approvalsData ?? []).filter(
+    (a) => String(a.status || 'pending').toLowerCase() === 'pending',
+  ).length;
+  const urgent = useMemo(
+    () => hasUrgentSignal(nudges, pendingApprovalCount),
+    [nudges, pendingApprovalCount],
+  );
+  const { mood, actions: moodActions } = useCompanionMood({
+    active: companionOpen,
+    urgent,
+    reducedMotion,
+  });
+  const companionOpenRef = useRef(companionOpen);
+  companionOpenRef.current = companionOpen;
+
+  // Opening the popup is an interaction (she wakes up).
+  useEffect(() => {
+    if (companionOpen) moodActions.interact();
+  }, [companionOpen, moodActions]);
+
+  // Happy: a task marked done anywhere (the SSE stream's task_mutated with status done).
+  useEffect(
+    () =>
+      subscribeToEventStream((type, data) => {
+        if (companionOpenRef.current && isTaskCompletionEvent(type, data)) moodActions.celebrate();
+      }),
+    [moodActions],
+  );
+
+  // Happy: a Tier-2 MCP write succeeded (a new undo card). Surprised: a new approval card.
+  useNewIds(
+    undosData?.map((u) => String(u?.undo_id ?? u?.id)),
+    () => {
+      if (companionOpenRef.current) moodActions.celebrate();
+    },
+  );
+  useNewIds(
+    approvalsData
+      ?.filter((a) => String(a.status || 'pending').toLowerCase() === 'pending')
+      .map((a) => String(a.id)),
+    () => {
+      if (companionOpenRef.current) moodActions.surprise();
+    },
+  );
 
   const dismissNudgeMutation = useMutation({
     mutationFn: async (nudgeId: string) => dismissCompanionNudge(nudgeId),
@@ -170,6 +226,7 @@ export function FrierenCompanionController({
         payload_json: payloadJson,
       }),
     onSuccess: () => {
+      moodActions.celebrate();
       queryClient.invalidateQueries({ queryKey: ['mcp-approvals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboards'] });
     },
@@ -234,6 +291,12 @@ export function FrierenCompanionController({
   const combinedMessages: CompanionChatMessage[] =
     scopedLocalMessages.length > 0 ? [...serverMessages, ...scopedLocalMessages] : serverMessages;
 
+  // What her mouth follows: the answer streaming in this session (not the '...' placeholder).
+  const streamingAnswer = mood.speaking
+    ? scopedLocalMessages.find((m) => m.role === 'assistant' && m.isStreaming)
+    : undefined;
+  const speechText = streamingAnswer ? streamingAnswer.content : '';
+
   const isDashboardRoute =
     pathname === '/dashboard' || pathname.startsWith('/dashboard/') || pathname === '/monitor';
   const safeActiveDashboardId =
@@ -283,6 +346,7 @@ export function FrierenCompanionController({
     ]);
     setIsStreaming(true);
     setAssistantStreaming(true);
+    moodActions.hermesStarted();
 
     try {
       let streamedText = '';
@@ -309,6 +373,7 @@ export function FrierenCompanionController({
           },
           onToken: (delta) => {
             streamedText += delta;
+            moodActions.answerText();
             setLocalMessages((prev) =>
               prev.map((m) => (m.id === asstId ? { ...m, content: streamedText } : m)),
             );
@@ -320,6 +385,7 @@ export function FrierenCompanionController({
             queryClient.invalidateQueries({ queryKey: ['mcp-approvals'] });
           },
           onDone: (finalText) => {
+            moodActions.hermesFinished();
             setLocalMessages((prev) =>
               prev.map((m) =>
                 m.id === asstId
@@ -365,6 +431,7 @@ export function FrierenCompanionController({
     } finally {
       setIsStreaming(false);
       setAssistantStreaming(false);
+      moodActions.hermesFinished();
     }
   };
 
@@ -394,6 +461,17 @@ export function FrierenCompanionController({
       pendingApprovals={pendingApprovals}
       onApprove={(id, payloadJson) => approveMutation.mutate({ id, payloadJson })}
       onReject={(id) => rejectMutation.mutate(id)}
+      onDraftChange={moodActions.draft}
+      renderPortrait={(pixelPortrait) => (
+        <CompanionAvatarStage
+          pixelPortrait={pixelPortrait}
+          src={COMPANION_MESH_AVATAR_SRC}
+          mood={mood}
+          speechText={speechText}
+          reducedMotion={reducedMotion}
+          onInteraction={moodActions.interact}
+        />
+      )}
     />
   );
 }

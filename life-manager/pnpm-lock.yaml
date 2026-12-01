@@ -147,6 +147,9 @@ importers:
       mermaid:
         specifier: ^12.3.0
         version: 12.3.0
+      mesh-avatar-react:
+        specifier: 0.3.0
+        version: 0.3.0(react@19.3.1)
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -1814,6 +1817,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
   find-up@4.1.0:
     resolution: {integrity: sha512-PpOwAdQ/YlXQ2vj8a3h8IipDuYRi3wceVQQGYWxNINccq40Anw7BlsEXCMbt1Zt+OLA6Fq9suIpIWD0OsnISlw==}
     engines: {node: '>=8'}
@@ -2233,6 +2239,17 @@ packages:
   mermaid@12.3.0:
     resolution: {integrity: sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==}
     engines: {node: '>=22.12.0'}
+
+  mesh-avatar-element@0.4.6:
+    resolution: {integrity: sha512-1R19X/DPtVKY141ttZPzf5+FGjvJgaHOpLW6FmaIMs1TUZ4Z+HVeCl87jNewEbeTtsU8QY7+0MvG0h64EHIKFA==}
+
+  mesh-avatar-react@0.3.0:
+    resolution: {integrity: sha512-lzqjT1E/KB0Q/Iv9ZrXFvIWGBbKPje06Hy+mSFNrYmM2PcI1OoyG8rjbJmeOVrDL46MRUdVcOrZYbALLxUJn/A==}
+    peerDependencies:
+      react: '>=18'
+
+  mesh-avatar@0.9.0:
+    resolution: {integrity: sha512-djAzEZ8Ij9/0zF/GdYbvAZ+LQqlCCXLdnn4xHzlKCPFtmqntL4ca9grZ9KzxPZtOmXE6BiWu31wIUkpd+g/4Mg==}
 
   micromark-core-commonmark@2.0.4:
     resolution: {integrity: sha512-wxEeE8v8XVvOrxn1TZj74qYhAtTQsSqufHVS3uNVyT1MupXxhyaHk8/9xDNPh9BmL77QNDgWTkZ3RsYHB2ry7w==}
@@ -4492,6 +4509,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
+  fflate@0.8.3: {}
+
   find-up@4.1.0:
     dependencies:
       locate-path: 5.0.0
@@ -5055,6 +5074,19 @@ snapshots:
       roughjs: 4.6.6
       stylis: 4.4.0
       ts-dedent: 2.3.0
+
+  mesh-avatar-element@0.4.6:
+    dependencies:
+      mesh-avatar: 0.9.0
+
+  mesh-avatar-react@0.3.0(react@19.3.1):
+    dependencies:
+      mesh-avatar-element: 0.4.6
+      react: 19.3.1
+
+  mesh-avatar@0.9.0:
+    dependencies:
+      fflate: 0.8.3
 
   micromark-core-commonmark@2.0.4:
     dependencies:

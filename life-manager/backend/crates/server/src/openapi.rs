@@ -3260,6 +3260,202 @@ pub async fn doc_list_portfolio_snapshots() {}
 )]
 pub async fn doc_create_portfolio_snapshot() {}
 
+// --- Market data, transactions ledger and portfolio views ---------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/market/candles",
+    operation_id = "getMarketCandles",
+    tag = "finance",
+    params(
+        ("symbol" = String, Query, description = "App symbol (PETR4, AAPL, BTC, a Tesouro title) or provider symbol (PETR4.SA, ^BVSP, ^GSPC, BRL=X)"),
+        ("interval" = Option<String>, Query, description = "15m | 1d | 1wk (default: 15m for 1D/7D, 1wk for 5Y/ALL, else 1d). 1wk is aggregated from daily bars; 15m falls back to 1d when no intraday bars are stored"),
+        ("range" = Option<String>, Query, description = "1D | 7D | 1M | 6M | 1Y | YTD | 5Y | ALL (default 1M; 1D = the last session)")
+    ),
+    responses(
+        (status = 200, description = "Stored candles (prices as numbers in the asset's currency), dividends and splits; `source: none` and no candles when nothing is stored", body = MarketCandlesResponse),
+        (status = 400, description = "Missing symbol, unknown range or interval", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_market_candles() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/finance/market/refresh",
+    operation_id = "refreshMarketData",
+    tag = "finance",
+    request_body(content = MarketRefreshRequest, description = "Optional; `symbols` limits the refresh (app or provider symbols)"),
+    responses(
+        (status = 200, description = "Fetched now, ignoring exchange hours (also the daily CDI/IPCA/Tesouro passes when due)", body = MarketRefreshResponse),
+        (status = 503, description = "market_data_disabled: MARKET_DATA_URL is unset", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_refresh_market_data() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/transactions",
+    operation_id = "listFinanceTransactions",
+    tag = "finance",
+    params(
+        ("asset_id" = Option<Uuid>, Query, description = "Only this asset's transactions"),
+        ("from" = Option<String>, Query, description = "Trade date on or after (YYYY-MM-DD)"),
+        ("to" = Option<String>, Query, description = "Trade date on or before (YYYY-MM-DD)")
+    ),
+    responses(
+        (status = 200, description = "Ledger entries, newest first", body = Vec<PortfolioTransaction>)
+    )
+)]
+pub async fn doc_list_finance_transactions() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/finance/transactions",
+    operation_id = "createFinanceTransaction",
+    tag = "finance",
+    request_body = CreateTransactionRequest,
+    responses(
+        (status = 201, description = "Recorded; the asset's quantity and average cost are recomputed from its ledger (quantity 0 moves it to the watchlist)", body = PortfolioTransaction),
+        (status = 400, description = "Invalid kind/quantity/price, or a currency other than the asset's", body = ApiErrorBody),
+        (status = 404, description = "Unknown asset: create it first", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_create_finance_transaction() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/transactions/{id}",
+    operation_id = "getFinanceTransaction",
+    tag = "finance",
+    params(("id" = Uuid, Path, description = "Transaction UUID")),
+    responses(
+        (status = 200, description = "Ledger entry", body = PortfolioTransaction),
+        (status = 404, description = "Not found", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_finance_transaction() {}
+
+#[utoipa::path(
+    patch,
+    path = "/api/finance/transactions/{id}",
+    operation_id = "updateFinanceTransaction",
+    tag = "finance",
+    params(("id" = Uuid, Path, description = "Transaction UUID")),
+    request_body = UpdateTransactionRequest,
+    responses(
+        (status = 200, description = "Updated; holdings recomputed", body = PortfolioTransaction),
+        (status = 400, description = "Invalid values", body = ApiErrorBody),
+        (status = 404, description = "Not found", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_update_finance_transaction() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/finance/transactions/{id}",
+    operation_id = "deleteFinanceTransaction",
+    tag = "finance",
+    params(("id" = Uuid, Path, description = "Transaction UUID")),
+    responses(
+        (status = 200, description = "`{id, deleted: true}`; holdings recomputed", body = Value),
+        (status = 404, description = "Not found", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_delete_finance_transaction() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/transactions/template.csv",
+    operation_id = "getFinanceTransactionsTemplate",
+    tag = "finance",
+    responses(
+        (status = 200, description = "The generic import template: header `date,kind,symbol,quantity,price,fees,currency,broker,notes` and example rows (dates ISO or dd/MM/yyyy, decimal dot or comma, kinds = the ledger kinds)", content_type = "text/csv", body = String)
+    )
+)]
+pub async fn doc_get_finance_transactions_template() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/finance/transactions/import",
+    operation_id = "importFinanceTransactions",
+    tag = "finance",
+    request_body = ImportTransactionsRequest,
+    responses(
+        (status = 200, description = "Per-row statuses (new / duplicate / skipped / error) and the assets the import creates; with `dry_run: false` the new rows are committed in one transaction (the file itself is never stored) and `batch_id` is set", body = ImportTransactionsResponse),
+        (status = 400, description = "Invalid base64, unreadable or unrecognised file (B3 Negociação, B3 Movimentação or the template, as .xlsx or .csv)", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_import_finance_transactions() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/transactions/imports",
+    operation_id = "listFinanceImportBatches",
+    tag = "finance",
+    responses(
+        (status = 200, description = "Committed imports, newest first", body = Vec<ImportBatch>)
+    )
+)]
+pub async fn doc_list_finance_import_batches() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/finance/transactions/imports/{batch_id}",
+    operation_id = "deleteFinanceImportBatch",
+    tag = "finance",
+    params(("batch_id" = Uuid, Path, description = "Import batch UUID")),
+    responses(
+        (status = 200, description = "Undone: the batch's transactions are deleted, holdings recomputed, and assets it created removed when nothing else uses them", body = DeleteImportBatchResponse),
+        (status = 404, description = "Not found", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_delete_finance_import_batch() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/portfolio/positions",
+    operation_id = "getPortfolioPositions",
+    tag = "finance",
+    params(("currency" = Option<String>, Query, description = "Base currency BRL (default) or USD")),
+    responses(
+        (status = 200, description = "Open and closed positions with P&L; base-currency cost basis uses the USD/BRL rate of each trade date, market value today's rate", body = PositionsResponse)
+    )
+)]
+pub async fn doc_get_portfolio_positions() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/portfolio/history",
+    operation_id = "getPortfolioHistory",
+    tag = "finance",
+    params(
+        ("range" = Option<String>, Query, description = "1M | 6M | 1Y (default) | YTD | ALL (also 3M, 2Y, 5Y)"),
+        ("currency" = Option<String>, Query, description = "Base currency BRL (default) or USD")
+    ),
+    responses(
+        (status = 200, description = "Portfolio value candles in base-currency cents (Σ quantity × split factor × OHLC × FX per day; `h`/`l` sum the holdings' highs/lows, so they bound the real intraday range), the invested line, the TWR index and the IBOVESPA / S&P 500 / CDI / IPCA benchmarks indexed to 100", body = PortfolioHistoryResponse),
+        (status = 400, description = "Unknown range or currency", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_portfolio_history() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/finance/portfolio/allocation-history",
+    operation_id = "getPortfolioAllocationHistory",
+    tag = "finance",
+    params(
+        ("range" = Option<String>, Query, description = "1M | 6M | 1Y (default) | YTD | ALL"),
+        ("currency" = Option<String>, Query, description = "Base currency BRL (default) or USD"),
+        ("by" = Option<String>, Query, description = "class (default; keyed like the retirement macro-class targets when set) or currency")
+    ),
+    responses(
+        (status = 200, description = "Weekly weights and the targets", body = AllocationHistoryResponse),
+        (status = 400, description = "Unknown range, currency or grouping", body = ApiErrorBody)
+    )
+)]
+pub async fn doc_get_portfolio_allocation_history() {}
+
 // =============================================================================
 // Unified OpenAPI 3.1 Document
 // =============================================================================
@@ -3517,7 +3713,21 @@ pub async fn doc_create_portfolio_snapshot() {}
         doc_get_retirement_projection,
         doc_simulate_retirement,
         doc_list_portfolio_snapshots,
-        doc_create_portfolio_snapshot
+        doc_create_portfolio_snapshot,
+        doc_get_market_candles,
+        doc_refresh_market_data,
+        doc_list_finance_transactions,
+        doc_create_finance_transaction,
+        doc_get_finance_transaction,
+        doc_update_finance_transaction,
+        doc_delete_finance_transaction,
+        doc_get_finance_transactions_template,
+        doc_import_finance_transactions,
+        doc_list_finance_import_batches,
+        doc_delete_finance_import_batch,
+        doc_get_portfolio_positions,
+        doc_get_portfolio_history,
+        doc_get_portfolio_allocation_history
     ),
     components(
         schemas(
@@ -3673,6 +3883,41 @@ pub async fn doc_create_portfolio_snapshot() {}
             FireSimulationRequest,
             PortfolioSnapshot,
             CreatePortfolioSnapshotRequest,
+            // portfolio.rs (market data, ledger, imports, portfolio views)
+            FixedIncomeIndex,
+            MarketCandle,
+            MarketEventKind,
+            MarketEvent,
+            MarketCandlesResponse,
+            MarketRefreshRequest,
+            MarketRefreshFailure,
+            MarketRefreshResponse,
+            TransactionKind,
+            TransactionSource,
+            PortfolioTransaction,
+            CreateTransactionRequest,
+            UpdateTransactionRequest,
+            TransactionListQuery,
+            ImportOverride,
+            ImportTransactionsRequest,
+            ImportRowStatus,
+            ImportRow,
+            ImportNewAsset,
+            ImportTotals,
+            ImportBatchKind,
+            ImportTransactionsResponse,
+            ImportBatch,
+            DeleteImportBatchResponse,
+            PortfolioPosition,
+            PositionTotals,
+            PositionsResponse,
+            ValueCandle,
+            TimeValue,
+            HistoryBenchmarks,
+            HistoryCoverage,
+            PortfolioHistoryResponse,
+            AllocationPoint,
+            AllocationHistoryResponse,
             // game.rs (14)
             GameAssetKind,
             GameAssetEnergy,
@@ -3948,6 +4193,17 @@ mod tests {
             "/api/finance/monthly-plans",
             "/api/finance/retirement",
             "/api/finance/retirement/simulate",
+            "/api/finance/market/candles",
+            "/api/finance/market/refresh",
+            "/api/finance/transactions",
+            "/api/finance/transactions/{id}",
+            "/api/finance/transactions/import",
+            "/api/finance/transactions/imports",
+            "/api/finance/transactions/imports/{batch_id}",
+            "/api/finance/transactions/template.csv",
+            "/api/finance/portfolio/positions",
+            "/api/finance/portfolio/history",
+            "/api/finance/portfolio/allocation-history",
         ];
         for req_path in required_paths {
             assert!(

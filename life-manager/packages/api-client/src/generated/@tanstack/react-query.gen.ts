@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { addGalleryCredits, approveAgentRun, approveCouncil, approveGalleryAsset, approveGatewayRun, approveMcpAction, bulkUpdateTasks, callMcpToolRest, cancelGalleryJob, checkAllServers, checkServer, clarifyAgentRun, clarifyGatewayRun, cloneDashboard, completeLessonReview, completeTask, concludeCouncil, councilNextRound, createAgent, createAgentQuest, createAgentTrigger, createCompanionPhrase, createCouncil, createCourse, createCourseLesson, createCourseModule, createCourseQuiz, createDashboard, createDashboardWidget, createFinanceAsset, createGalleryJobs, createGameAsset, createGatewaySession, createGoal, createGoalCheckin, createHermesSession, createKeyResult, createPairingQr, createPatToken, createPortfolioSnapshot, createProject, createRoutine, createRoutineItem, createServer, createTask, createTimeSession, deleteAgent, deleteAgentTrigger, deleteCompanionPhrase, deleteCourse, deleteCourseLesson, deleteCourseModule, deleteDashboard, deleteDashboardWidget, deleteFinanceAsset, deleteGalleryAsset, deleteGameAsset, deleteGatewaySession, deleteGoal, deleteHermesSession, deleteKeyResult, deleteProject, deleteRoutine, deleteRoutineItem, deleteServer, deleteTask, deleteTimeSession, demoteAgent, discardTimer, dismissCompanionNudge, dispatchAgent, distillToVault, fireWebhookTrigger, forkGatewaySession, forkHermesSession, generateGameImage, getActiveTimer, getActiveTimeSession, getAgent, getAgentQueue, getAgentRun, getCompanionNudges, getCompanionState, getCouncil, getCourse, getDailyCheckin, getDashboard, getFinanceAsset, getFinanceAssetCandles, getGalleryAsset, getGalleryCredits, getGalleryJob, getGalleryPortrait, getGallerySource, getGameAsset, getGameAssetSheet, getGoal, getGoalBlueprint, getGoalsPaceDrift, getGuildPolicy, getGuildState, getHealth, getHermesGatewayHealth, getHermesSession, getIdealWeek, getLifeScore, getMe, getMonthlyPlan, getOpenapiSpec, getPortfolioAllocation, getProject, getRetirementConfig, getRetirementProjection, getReviewsWeekly, getRoutine, getRoutinesAnalytics, getRoutinesIdealWeek, getServer, getServersSummary, getTask, getTaskFlowGraph, getTimeStats, getTodayCapacity, getVaultNote, getVaultTree, getWeeklyReviewByKey, getWeeklyReviewSummary, getYearlyCycle, hermesChat, importCourseOutline, importYoutubePlaylist, importYoutubePlaylistNested, listAgentRuns, listAgents, listAgentTriggers, listCompanionPhrases, listCouncils, listCourses, listDashboards, listDueCourseReviews, listDueSpacedReviews, listFinanceAssets, listGalleryAssets, listGalleryJobs, listGameAssets, listGatewaySessionMessages, listGatewaySessions, listGoalCheckins, listGoals, listHermesSessions, listMcpApprovals, listMcpTools, listMcpUndoActions, listMonthlyPlans, listPatTokens, listPortfolioSnapshots, listProjects, listQuests, listRoutines, listRunsForAgent, listServers, listTasks, listTimeSessions, listVaultNotes, listYearlyCycles, listYoutubePlaylists, listYoutubePlaylistsNested, login, logout, logRoutineItem, type Options, parseQuickCaptureTask, patchCourseLessonStatus, patchTaskStatus, promoteAgent, recruitFromGatewaySession, refreshFinanceQuotes, refreshWidget, regenerateGalleryPose, reindexVault, rejectGalleryAsset, rejectMcpAction, reorderDashboards, repixelateGalleryAsset, replaceIdealWeek, retireGalleryAsset, revokePatToken, searchVaultNotes, setAgentLook, setDayProfile, simulateRetirement, spawnCourseTodo, startTimer, steerAgentRun, stopAgentRun, stopGatewayRun, stopTimer, streamHermesChat, streamSystemEvents, syncPull, syncPush, syncYoutubeCourse, undoMcpAction, updateAgent, updateAgentTrigger, updateCourse, updateCourseLesson, updateCourseModule, updateDashboard, updateDashboardWidget, updateFinanceAsset, updateGalleryAsset, updateGameAsset, updateGatewaySession, updateGoal, updateGoalBlueprintPos, updateGuildPolicy, updateHermesSession, updateKeyResult, updateProject, updateQuest, updateRetirementConfig, updateRoutine, updateRoutineItem, updateServer, updateTask, upsertDailyCheckin, upsertMonthlyPlan, upsertWeeklyReviewByKey, upsertYearlyCycle, verifyAuth } from '../sdk.gen';
-import type { AddGalleryCreditsData, AddGalleryCreditsError, AddGalleryCreditsResponse, ApproveAgentRunData, ApproveAgentRunResponse, ApproveCouncilData, ApproveCouncilError, ApproveCouncilResponse2, ApproveGalleryAssetData, ApproveGalleryAssetError, ApproveGalleryAssetResponse, ApproveGatewayRunData, ApproveGatewayRunError, ApproveMcpActionData, BulkUpdateTasksData, CallMcpToolRestData, CancelGalleryJobData, CancelGalleryJobError, CancelGalleryJobResponse, CheckAllServersData, CheckAllServersResponse, CheckServerData, CheckServerResponse, ClarifyAgentRunData, ClarifyAgentRunResponse, ClarifyGatewayRunData, CloneDashboardData, CloneDashboardResponse, CompleteLessonReviewData, CompleteLessonReviewResponse, CompleteTaskData, CompleteTaskResponse, ConcludeCouncilData, ConcludeCouncilError, ConcludeCouncilResponse, CouncilNextRoundData, CouncilNextRoundError, CouncilNextRoundResponse, CreateAgentData, CreateAgentQuestData, CreateAgentQuestError, CreateAgentQuestResponse, CreateAgentResponse, CreateAgentTriggerData, CreateAgentTriggerResponse, CreateCompanionPhraseData, CreateCompanionPhraseResponse, CreateCouncilData, CreateCouncilError, CreateCouncilResponse, CreateCourseData, CreateCourseLessonData, CreateCourseLessonResponse, CreateCourseModuleData, CreateCourseModuleResponse, CreateCourseQuizData, CreateCourseQuizResponse, CreateCourseResponse, CreateDashboardData, CreateDashboardResponse, CreateDashboardWidgetData, CreateDashboardWidgetResponse, CreateFinanceAssetData, CreateFinanceAssetResponse, CreateGalleryJobsData, CreateGalleryJobsError, CreateGalleryJobsResponse2, CreateGameAssetData, CreateGameAssetError, CreateGameAssetResponse, CreateGatewaySessionData, CreateGatewaySessionResponse, CreateGoalCheckinData, CreateGoalCheckinResponse, CreateGoalData, CreateGoalResponse, CreateHermesSessionData, CreateHermesSessionResponse, CreateKeyResultData, CreateKeyResultResponse, CreatePairingQrData, CreatePairingQrResponse, CreatePatTokenData, CreatePatTokenResponse, CreatePortfolioSnapshotData, CreatePortfolioSnapshotResponse, CreateProjectData, CreateProjectResponse, CreateRoutineData, CreateRoutineItemData, CreateRoutineItemResponse, CreateRoutineResponse, CreateServerData, CreateServerResponse, CreateTaskData, CreateTaskResponse, CreateTimeSessionData, CreateTimeSessionResponse, DeleteAgentData, DeleteAgentTriggerData, DeleteCompanionPhraseData, DeleteCourseData, DeleteCourseLessonData, DeleteCourseModuleData, DeleteDashboardData, DeleteDashboardWidgetData, DeleteFinanceAssetData, DeleteGalleryAssetData, DeleteGalleryAssetError, DeleteGalleryAssetResponse, DeleteGameAssetData, DeleteGameAssetError, DeleteGameAssetResponse, DeleteGatewaySessionData, DeleteGoalData, DeleteHermesSessionData, DeleteKeyResultData, DeleteProjectData, DeleteRoutineData, DeleteRoutineItemData, DeleteServerData, DeleteTaskData, DeleteTimeSessionData, DemoteAgentData, DemoteAgentError, DemoteAgentResponse, DiscardTimerData, DiscardTimerResponse, DismissCompanionNudgeData, DispatchAgentData, DispatchAgentError, DispatchAgentResponse, DistillToVaultData, DistillToVaultResponse, FireWebhookTriggerData, FireWebhookTriggerError, FireWebhookTriggerResponse, ForkGatewaySessionData, ForkGatewaySessionResponse, ForkHermesSessionData, ForkHermesSessionResponse, GenerateGameImageData, GenerateGameImageError, GenerateGameImageResponse2, GetActiveTimerData, GetActiveTimerResponse, GetActiveTimeSessionData, GetActiveTimeSessionResponse, GetAgentData, GetAgentQueueData, GetAgentQueueResponse, GetAgentResponse, GetAgentRunData, GetAgentRunResponse, GetCompanionNudgesData, GetCompanionNudgesResponse, GetCompanionStateData, GetCouncilData, GetCouncilResponse, GetCourseData, GetCourseResponse, GetDailyCheckinData, GetDailyCheckinResponse, GetDashboardData, GetDashboardError, GetDashboardResponse, GetFinanceAssetCandlesData, GetFinanceAssetCandlesResponse, GetFinanceAssetData, GetFinanceAssetResponse, GetGalleryAssetData, GetGalleryAssetError, GetGalleryAssetResponse, GetGalleryCreditsData, GetGalleryCreditsResponse, GetGalleryJobData, GetGalleryJobError, GetGalleryJobResponse, GetGalleryPortraitData, GetGalleryPortraitError, GetGalleryPortraitResponse, GetGallerySourceData, GetGallerySourceError, GetGallerySourceResponse, GetGameAssetData, GetGameAssetError, GetGameAssetResponse, GetGameAssetSheetData, GetGameAssetSheetError, GetGameAssetSheetResponse, GetGoalBlueprintData, GetGoalBlueprintResponse, GetGoalData, GetGoalResponse, GetGoalsPaceDriftData, GetGoalsPaceDriftResponse, GetGuildPolicyData, GetGuildPolicyResponse, GetGuildStateData, GetGuildStateResponse, GetHealthData, GetHealthResponse, GetHermesGatewayHealthData, GetHermesSessionData, GetHermesSessionResponse, GetIdealWeekData, GetIdealWeekResponse, GetLifeScoreData, GetLifeScoreResponse, GetMeData, GetMeResponse, GetMonthlyPlanData, GetMonthlyPlanResponse, GetOpenapiSpecData, GetOpenapiSpecResponse, GetPortfolioAllocationData, GetPortfolioAllocationResponse, GetProjectData, GetProjectResponse, GetRetirementConfigData, GetRetirementConfigResponse, GetRetirementProjectionData, GetRetirementProjectionResponse, GetReviewsWeeklyData, GetReviewsWeeklyResponse, GetRoutineData, GetRoutineResponse, GetRoutinesAnalyticsData, GetRoutinesAnalyticsResponse, GetRoutinesIdealWeekData, GetRoutinesIdealWeekResponse, GetServerData, GetServerResponse, GetServersSummaryData, GetServersSummaryResponse, GetTaskData, GetTaskFlowGraphData, GetTaskFlowGraphResponse, GetTaskResponse, GetTimeStatsData, GetTimeStatsResponse, GetTodayCapacityData, GetTodayCapacityResponse, GetVaultNoteData, GetVaultNoteResponse, GetVaultTreeData, GetWeeklyReviewByKeyData, GetWeeklyReviewByKeyResponse, GetWeeklyReviewSummaryData, GetWeeklyReviewSummaryResponse, GetYearlyCycleData, GetYearlyCycleResponse, HermesChatData, HermesChatResponse, ImportCourseOutlineData, ImportCourseOutlineResponse, ImportYoutubePlaylistData, ImportYoutubePlaylistNestedData, ImportYoutubePlaylistNestedResponse, ImportYoutubePlaylistResponse, ListAgentRunsData, ListAgentRunsResponse, ListAgentsData, ListAgentsResponse, ListAgentTriggersData, ListAgentTriggersResponse, ListCompanionPhrasesData, ListCompanionPhrasesResponse, ListCouncilsData, ListCouncilsResponse, ListCoursesData, ListCoursesResponse, ListDashboardsData, ListDashboardsResponse, ListDueCourseReviewsData, ListDueCourseReviewsResponse, ListDueSpacedReviewsData, ListDueSpacedReviewsResponse, ListFinanceAssetsData, ListFinanceAssetsResponse, ListGalleryAssetsData, ListGalleryAssetsError, ListGalleryAssetsResponse, ListGalleryJobsData, ListGalleryJobsResponse, ListGameAssetsData, ListGameAssetsError, ListGameAssetsResponse, ListGatewaySessionMessagesData, ListGatewaySessionsData, ListGatewaySessionsResponse, ListGoalCheckinsData, ListGoalCheckinsResponse, ListGoalsData, ListGoalsResponse, ListHermesSessionsData, ListHermesSessionsResponse, ListMcpApprovalsData, ListMcpApprovalsResponse, ListMcpToolsData, ListMcpToolsResponse, ListMcpUndoActionsData, ListMcpUndoActionsResponse, ListMonthlyPlansData, ListMonthlyPlansResponse, ListPatTokensData, ListPatTokensResponse, ListPortfolioSnapshotsData, ListPortfolioSnapshotsResponse, ListProjectsData, ListProjectsResponse, ListQuestsData, ListQuestsResponse, ListRoutinesData, ListRoutinesResponse, ListRunsForAgentData, ListRunsForAgentResponse, ListServersData, ListServersResponse, ListTasksData, ListTasksResponse, ListTimeSessionsData, ListTimeSessionsResponse, ListVaultNotesData, ListVaultNotesResponse, ListYearlyCyclesData, ListYearlyCyclesResponse, ListYoutubePlaylistsData, ListYoutubePlaylistsNestedData, ListYoutubePlaylistsNestedResponse, ListYoutubePlaylistsResponse, LoginData, LoginError, LoginResponse2, LogoutData, LogRoutineItemData, LogRoutineItemResponse, ParseQuickCaptureTaskData, ParseQuickCaptureTaskResponse, PatchCourseLessonStatusData, PatchCourseLessonStatusResponse, PatchTaskStatusData, PatchTaskStatusResponse, PromoteAgentData, PromoteAgentError, PromoteAgentResponse, RecruitFromGatewaySessionData, RecruitFromGatewaySessionError, RecruitFromGatewaySessionResponse, RefreshFinanceQuotesData, RefreshFinanceQuotesResponse, RefreshWidgetData, RefreshWidgetResponse, RegenerateGalleryPoseData, RegenerateGalleryPoseError, RegenerateGalleryPoseResponse, ReindexVaultData, RejectGalleryAssetData, RejectGalleryAssetError, RejectGalleryAssetResponse, RejectMcpActionData, RejectMcpActionResponse, ReorderDashboardsData, ReorderDashboardsResponse, RepixelateGalleryAssetData, RepixelateGalleryAssetError, RepixelateGalleryAssetResponse, ReplaceIdealWeekData, ReplaceIdealWeekResponse, RetireGalleryAssetData, RetireGalleryAssetError, RetireGalleryAssetResponse, RevokePatTokenData, RevokePatTokenError, RevokePatTokenResponse, SearchVaultNotesData, SearchVaultNotesResponse, SetAgentLookData, SetAgentLookError, SetAgentLookResponse, SetDayProfileData, SetDayProfileResponse, SimulateRetirementData, SimulateRetirementResponse, SpawnCourseTodoData, SpawnCourseTodoResponse, StartTimerData, StartTimerResponse, SteerAgentRunData, SteerAgentRunResponse, StopAgentRunData, StopAgentRunError, StopAgentRunResponse, StopGatewayRunData, StopTimerData, StopTimerResponse, StreamHermesChatData, StreamHermesChatResponse, StreamSystemEventsData, StreamSystemEventsResponse, SyncPullData, SyncPullError, SyncPullResponse2, SyncPushData, SyncPushError, SyncPushResponse2, SyncYoutubeCourseData, SyncYoutubeCourseResponse, UndoMcpActionData, UpdateAgentData, UpdateAgentResponse, UpdateAgentTriggerData, UpdateAgentTriggerResponse, UpdateCourseData, UpdateCourseLessonData, UpdateCourseLessonResponse, UpdateCourseModuleData, UpdateCourseModuleResponse, UpdateCourseResponse, UpdateDashboardData, UpdateDashboardResponse, UpdateDashboardWidgetData, UpdateDashboardWidgetResponse, UpdateFinanceAssetData, UpdateFinanceAssetResponse, UpdateGalleryAssetData, UpdateGalleryAssetError, UpdateGalleryAssetResponse, UpdateGameAssetData, UpdateGameAssetError, UpdateGameAssetResponse, UpdateGatewaySessionData, UpdateGatewaySessionResponse, UpdateGoalBlueprintPosData, UpdateGoalBlueprintPosResponse, UpdateGoalData, UpdateGoalResponse, UpdateGuildPolicyData, UpdateGuildPolicyResponse, UpdateHermesSessionData, UpdateHermesSessionResponse, UpdateKeyResultData, UpdateKeyResultResponse, UpdateProjectData, UpdateProjectResponse, UpdateQuestData, UpdateQuestError, UpdateQuestResponse, UpdateRetirementConfigData, UpdateRetirementConfigResponse, UpdateRoutineData, UpdateRoutineItemData, UpdateRoutineItemResponse, UpdateRoutineResponse, UpdateServerData, UpdateServerResponse, UpdateTaskData, UpdateTaskResponse, UpsertDailyCheckinData, UpsertDailyCheckinResponse, UpsertMonthlyPlanData, UpsertMonthlyPlanResponse, UpsertWeeklyReviewByKeyData, UpsertWeeklyReviewByKeyResponse, UpsertYearlyCycleData, UpsertYearlyCycleResponse, VerifyAuthData, VerifyAuthError, VerifyAuthResponse } from '../types.gen';
+import { addGalleryCredits, approveAgentRun, approveCouncil, approveGalleryAsset, approveGatewayRun, approveMcpAction, bulkUpdateTasks, callMcpToolRest, cancelGalleryJob, checkAllServers, checkServer, clarifyAgentRun, clarifyGatewayRun, cloneDashboard, completeLessonReview, completeTask, concludeCouncil, councilNextRound, createAgent, createAgentQuest, createAgentTrigger, createCompanionPhrase, createCouncil, createCourse, createCourseLesson, createCourseModule, createCourseQuiz, createDashboard, createDashboardWidget, createFinanceAsset, createFinanceTransaction, createGalleryJobs, createGameAsset, createGatewaySession, createGoal, createGoalCheckin, createHermesSession, createKeyResult, createPairingQr, createPatToken, createPortfolioSnapshot, createProject, createRoutine, createRoutineItem, createServer, createTask, createTimeSession, deleteAgent, deleteAgentTrigger, deleteCompanionPhrase, deleteCourse, deleteCourseLesson, deleteCourseModule, deleteDashboard, deleteDashboardWidget, deleteFinanceAsset, deleteFinanceImportBatch, deleteFinanceTransaction, deleteGalleryAsset, deleteGameAsset, deleteGatewaySession, deleteGoal, deleteHermesSession, deleteKeyResult, deleteProject, deleteRoutine, deleteRoutineItem, deleteServer, deleteTask, deleteTimeSession, demoteAgent, discardTimer, dismissCompanionNudge, dispatchAgent, distillToVault, fireWebhookTrigger, forkGatewaySession, forkHermesSession, generateGameImage, getActiveTimer, getActiveTimeSession, getAgent, getAgentQueue, getAgentRun, getCompanionNudges, getCompanionState, getCouncil, getCourse, getDailyCheckin, getDashboard, getFinanceAsset, getFinanceAssetCandles, getFinanceTransaction, getFinanceTransactionsTemplate, getGalleryAsset, getGalleryCredits, getGalleryJob, getGalleryPortrait, getGallerySource, getGameAsset, getGameAssetSheet, getGoal, getGoalBlueprint, getGoalsPaceDrift, getGuildPolicy, getGuildState, getHealth, getHermesGatewayHealth, getHermesSession, getIdealWeek, getLifeScore, getMarketCandles, getMe, getMonthlyPlan, getOpenapiSpec, getPortfolioAllocation, getPortfolioAllocationHistory, getPortfolioHistory, getPortfolioPositions, getProject, getRetirementConfig, getRetirementProjection, getReviewsWeekly, getRoutine, getRoutinesAnalytics, getRoutinesIdealWeek, getServer, getServersSummary, getTask, getTaskFlowGraph, getTimeStats, getTodayCapacity, getVaultNote, getVaultTree, getWeeklyReviewByKey, getWeeklyReviewSummary, getYearlyCycle, hermesChat, importCourseOutline, importFinanceTransactions, importYoutubePlaylist, importYoutubePlaylistNested, listAgentRuns, listAgents, listAgentTriggers, listCompanionPhrases, listCouncils, listCourses, listDashboards, listDueCourseReviews, listDueSpacedReviews, listFinanceAssets, listFinanceImportBatches, listFinanceTransactions, listGalleryAssets, listGalleryJobs, listGameAssets, listGatewaySessionMessages, listGatewaySessions, listGoalCheckins, listGoals, listHermesSessions, listMcpApprovals, listMcpTools, listMcpUndoActions, listMonthlyPlans, listPatTokens, listPortfolioSnapshots, listProjects, listQuests, listRoutines, listRunsForAgent, listServers, listTasks, listTimeSessions, listVaultNotes, listYearlyCycles, listYoutubePlaylists, listYoutubePlaylistsNested, login, logout, logRoutineItem, type Options, parseQuickCaptureTask, patchCourseLessonStatus, patchTaskStatus, promoteAgent, recruitFromGatewaySession, refreshFinanceQuotes, refreshMarketData, refreshWidget, regenerateGalleryPose, reindexVault, rejectGalleryAsset, rejectMcpAction, reorderDashboards, repixelateGalleryAsset, replaceIdealWeek, retireGalleryAsset, revokePatToken, searchVaultNotes, setAgentLook, setDayProfile, simulateRetirement, spawnCourseTodo, startTimer, steerAgentRun, stopAgentRun, stopGatewayRun, stopTimer, streamHermesChat, streamSystemEvents, syncPull, syncPush, syncYoutubeCourse, undoMcpAction, updateAgent, updateAgentTrigger, updateCourse, updateCourseLesson, updateCourseModule, updateDashboard, updateDashboardWidget, updateFinanceAsset, updateFinanceTransaction, updateGalleryAsset, updateGameAsset, updateGatewaySession, updateGoal, updateGoalBlueprintPos, updateGuildPolicy, updateHermesSession, updateKeyResult, updateProject, updateQuest, updateRetirementConfig, updateRoutine, updateRoutineItem, updateServer, updateTask, upsertDailyCheckin, upsertMonthlyPlan, upsertWeeklyReviewByKey, upsertYearlyCycle, verifyAuth } from '../sdk.gen';
+import type { AddGalleryCreditsData, AddGalleryCreditsError, AddGalleryCreditsResponse, ApproveAgentRunData, ApproveAgentRunResponse, ApproveCouncilData, ApproveCouncilError, ApproveCouncilResponse2, ApproveGalleryAssetData, ApproveGalleryAssetError, ApproveGalleryAssetResponse, ApproveGatewayRunData, ApproveGatewayRunError, ApproveMcpActionData, BulkUpdateTasksData, CallMcpToolRestData, CancelGalleryJobData, CancelGalleryJobError, CancelGalleryJobResponse, CheckAllServersData, CheckAllServersResponse, CheckServerData, CheckServerResponse, ClarifyAgentRunData, ClarifyAgentRunResponse, ClarifyGatewayRunData, CloneDashboardData, CloneDashboardResponse, CompleteLessonReviewData, CompleteLessonReviewResponse, CompleteTaskData, CompleteTaskResponse, ConcludeCouncilData, ConcludeCouncilError, ConcludeCouncilResponse, CouncilNextRoundData, CouncilNextRoundError, CouncilNextRoundResponse, CreateAgentData, CreateAgentQuestData, CreateAgentQuestError, CreateAgentQuestResponse, CreateAgentResponse, CreateAgentTriggerData, CreateAgentTriggerResponse, CreateCompanionPhraseData, CreateCompanionPhraseResponse, CreateCouncilData, CreateCouncilError, CreateCouncilResponse, CreateCourseData, CreateCourseLessonData, CreateCourseLessonResponse, CreateCourseModuleData, CreateCourseModuleResponse, CreateCourseQuizData, CreateCourseQuizResponse, CreateCourseResponse, CreateDashboardData, CreateDashboardResponse, CreateDashboardWidgetData, CreateDashboardWidgetResponse, CreateFinanceAssetData, CreateFinanceAssetResponse, CreateFinanceTransactionData, CreateFinanceTransactionError, CreateFinanceTransactionResponse, CreateGalleryJobsData, CreateGalleryJobsError, CreateGalleryJobsResponse2, CreateGameAssetData, CreateGameAssetError, CreateGameAssetResponse, CreateGatewaySessionData, CreateGatewaySessionResponse, CreateGoalCheckinData, CreateGoalCheckinResponse, CreateGoalData, CreateGoalResponse, CreateHermesSessionData, CreateHermesSessionResponse, CreateKeyResultData, CreateKeyResultResponse, CreatePairingQrData, CreatePairingQrResponse, CreatePatTokenData, CreatePatTokenResponse, CreatePortfolioSnapshotData, CreatePortfolioSnapshotResponse, CreateProjectData, CreateProjectResponse, CreateRoutineData, CreateRoutineItemData, CreateRoutineItemResponse, CreateRoutineResponse, CreateServerData, CreateServerResponse, CreateTaskData, CreateTaskResponse, CreateTimeSessionData, CreateTimeSessionResponse, DeleteAgentData, DeleteAgentTriggerData, DeleteCompanionPhraseData, DeleteCourseData, DeleteCourseLessonData, DeleteCourseModuleData, DeleteDashboardData, DeleteDashboardWidgetData, DeleteFinanceAssetData, DeleteFinanceImportBatchData, DeleteFinanceImportBatchError, DeleteFinanceImportBatchResponse, DeleteFinanceTransactionData, DeleteFinanceTransactionError, DeleteGalleryAssetData, DeleteGalleryAssetError, DeleteGalleryAssetResponse, DeleteGameAssetData, DeleteGameAssetError, DeleteGameAssetResponse, DeleteGatewaySessionData, DeleteGoalData, DeleteHermesSessionData, DeleteKeyResultData, DeleteProjectData, DeleteRoutineData, DeleteRoutineItemData, DeleteServerData, DeleteTaskData, DeleteTimeSessionData, DemoteAgentData, DemoteAgentError, DemoteAgentResponse, DiscardTimerData, DiscardTimerResponse, DismissCompanionNudgeData, DispatchAgentData, DispatchAgentError, DispatchAgentResponse, DistillToVaultData, DistillToVaultResponse, FireWebhookTriggerData, FireWebhookTriggerError, FireWebhookTriggerResponse, ForkGatewaySessionData, ForkGatewaySessionResponse, ForkHermesSessionData, ForkHermesSessionResponse, GenerateGameImageData, GenerateGameImageError, GenerateGameImageResponse2, GetActiveTimerData, GetActiveTimerResponse, GetActiveTimeSessionData, GetActiveTimeSessionResponse, GetAgentData, GetAgentQueueData, GetAgentQueueResponse, GetAgentResponse, GetAgentRunData, GetAgentRunResponse, GetCompanionNudgesData, GetCompanionNudgesResponse, GetCompanionStateData, GetCouncilData, GetCouncilResponse, GetCourseData, GetCourseResponse, GetDailyCheckinData, GetDailyCheckinResponse, GetDashboardData, GetDashboardError, GetDashboardResponse, GetFinanceAssetCandlesData, GetFinanceAssetCandlesResponse, GetFinanceAssetData, GetFinanceAssetResponse, GetFinanceTransactionData, GetFinanceTransactionError, GetFinanceTransactionResponse, GetFinanceTransactionsTemplateData, GetFinanceTransactionsTemplateResponse, GetGalleryAssetData, GetGalleryAssetError, GetGalleryAssetResponse, GetGalleryCreditsData, GetGalleryCreditsResponse, GetGalleryJobData, GetGalleryJobError, GetGalleryJobResponse, GetGalleryPortraitData, GetGalleryPortraitError, GetGalleryPortraitResponse, GetGallerySourceData, GetGallerySourceError, GetGallerySourceResponse, GetGameAssetData, GetGameAssetError, GetGameAssetResponse, GetGameAssetSheetData, GetGameAssetSheetError, GetGameAssetSheetResponse, GetGoalBlueprintData, GetGoalBlueprintResponse, GetGoalData, GetGoalResponse, GetGoalsPaceDriftData, GetGoalsPaceDriftResponse, GetGuildPolicyData, GetGuildPolicyResponse, GetGuildStateData, GetGuildStateResponse, GetHealthData, GetHealthResponse, GetHermesGatewayHealthData, GetHermesSessionData, GetHermesSessionResponse, GetIdealWeekData, GetIdealWeekResponse, GetLifeScoreData, GetLifeScoreResponse, GetMarketCandlesData, GetMarketCandlesError, GetMarketCandlesResponse, GetMeData, GetMeResponse, GetMonthlyPlanData, GetMonthlyPlanResponse, GetOpenapiSpecData, GetOpenapiSpecResponse, GetPortfolioAllocationData, GetPortfolioAllocationHistoryData, GetPortfolioAllocationHistoryError, GetPortfolioAllocationHistoryResponse, GetPortfolioAllocationResponse, GetPortfolioHistoryData, GetPortfolioHistoryError, GetPortfolioHistoryResponse, GetPortfolioPositionsData, GetPortfolioPositionsResponse, GetProjectData, GetProjectResponse, GetRetirementConfigData, GetRetirementConfigResponse, GetRetirementProjectionData, GetRetirementProjectionResponse, GetReviewsWeeklyData, GetReviewsWeeklyResponse, GetRoutineData, GetRoutineResponse, GetRoutinesAnalyticsData, GetRoutinesAnalyticsResponse, GetRoutinesIdealWeekData, GetRoutinesIdealWeekResponse, GetServerData, GetServerResponse, GetServersSummaryData, GetServersSummaryResponse, GetTaskData, GetTaskFlowGraphData, GetTaskFlowGraphResponse, GetTaskResponse, GetTimeStatsData, GetTimeStatsResponse, GetTodayCapacityData, GetTodayCapacityResponse, GetVaultNoteData, GetVaultNoteResponse, GetVaultTreeData, GetWeeklyReviewByKeyData, GetWeeklyReviewByKeyResponse, GetWeeklyReviewSummaryData, GetWeeklyReviewSummaryResponse, GetYearlyCycleData, GetYearlyCycleResponse, HermesChatData, HermesChatResponse, ImportCourseOutlineData, ImportCourseOutlineResponse, ImportFinanceTransactionsData, ImportFinanceTransactionsError, ImportFinanceTransactionsResponse, ImportYoutubePlaylistData, ImportYoutubePlaylistNestedData, ImportYoutubePlaylistNestedResponse, ImportYoutubePlaylistResponse, ListAgentRunsData, ListAgentRunsResponse, ListAgentsData, ListAgentsResponse, ListAgentTriggersData, ListAgentTriggersResponse, ListCompanionPhrasesData, ListCompanionPhrasesResponse, ListCouncilsData, ListCouncilsResponse, ListCoursesData, ListCoursesResponse, ListDashboardsData, ListDashboardsResponse, ListDueCourseReviewsData, ListDueCourseReviewsResponse, ListDueSpacedReviewsData, ListDueSpacedReviewsResponse, ListFinanceAssetsData, ListFinanceAssetsResponse, ListFinanceImportBatchesData, ListFinanceImportBatchesResponse, ListFinanceTransactionsData, ListFinanceTransactionsResponse, ListGalleryAssetsData, ListGalleryAssetsError, ListGalleryAssetsResponse, ListGalleryJobsData, ListGalleryJobsResponse, ListGameAssetsData, ListGameAssetsError, ListGameAssetsResponse, ListGatewaySessionMessagesData, ListGatewaySessionsData, ListGatewaySessionsResponse, ListGoalCheckinsData, ListGoalCheckinsResponse, ListGoalsData, ListGoalsResponse, ListHermesSessionsData, ListHermesSessionsResponse, ListMcpApprovalsData, ListMcpApprovalsResponse, ListMcpToolsData, ListMcpToolsResponse, ListMcpUndoActionsData, ListMcpUndoActionsResponse, ListMonthlyPlansData, ListMonthlyPlansResponse, ListPatTokensData, ListPatTokensResponse, ListPortfolioSnapshotsData, ListPortfolioSnapshotsResponse, ListProjectsData, ListProjectsResponse, ListQuestsData, ListQuestsResponse, ListRoutinesData, ListRoutinesResponse, ListRunsForAgentData, ListRunsForAgentResponse, ListServersData, ListServersResponse, ListTasksData, ListTasksResponse, ListTimeSessionsData, ListTimeSessionsResponse, ListVaultNotesData, ListVaultNotesResponse, ListYearlyCyclesData, ListYearlyCyclesResponse, ListYoutubePlaylistsData, ListYoutubePlaylistsNestedData, ListYoutubePlaylistsNestedResponse, ListYoutubePlaylistsResponse, LoginData, LoginError, LoginResponse2, LogoutData, LogRoutineItemData, LogRoutineItemResponse, ParseQuickCaptureTaskData, ParseQuickCaptureTaskResponse, PatchCourseLessonStatusData, PatchCourseLessonStatusResponse, PatchTaskStatusData, PatchTaskStatusResponse, PromoteAgentData, PromoteAgentError, PromoteAgentResponse, RecruitFromGatewaySessionData, RecruitFromGatewaySessionError, RecruitFromGatewaySessionResponse, RefreshFinanceQuotesData, RefreshFinanceQuotesResponse, RefreshMarketDataData, RefreshMarketDataError, RefreshMarketDataResponse, RefreshWidgetData, RefreshWidgetResponse, RegenerateGalleryPoseData, RegenerateGalleryPoseError, RegenerateGalleryPoseResponse, ReindexVaultData, RejectGalleryAssetData, RejectGalleryAssetError, RejectGalleryAssetResponse, RejectMcpActionData, RejectMcpActionResponse, ReorderDashboardsData, ReorderDashboardsResponse, RepixelateGalleryAssetData, RepixelateGalleryAssetError, RepixelateGalleryAssetResponse, ReplaceIdealWeekData, ReplaceIdealWeekResponse, RetireGalleryAssetData, RetireGalleryAssetError, RetireGalleryAssetResponse, RevokePatTokenData, RevokePatTokenError, RevokePatTokenResponse, SearchVaultNotesData, SearchVaultNotesResponse, SetAgentLookData, SetAgentLookError, SetAgentLookResponse, SetDayProfileData, SetDayProfileResponse, SimulateRetirementData, SimulateRetirementResponse, SpawnCourseTodoData, SpawnCourseTodoResponse, StartTimerData, StartTimerResponse, SteerAgentRunData, SteerAgentRunResponse, StopAgentRunData, StopAgentRunError, StopAgentRunResponse, StopGatewayRunData, StopTimerData, StopTimerResponse, StreamHermesChatData, StreamHermesChatResponse, StreamSystemEventsData, StreamSystemEventsResponse, SyncPullData, SyncPullError, SyncPullResponse2, SyncPushData, SyncPushError, SyncPushResponse2, SyncYoutubeCourseData, SyncYoutubeCourseResponse, UndoMcpActionData, UpdateAgentData, UpdateAgentResponse, UpdateAgentTriggerData, UpdateAgentTriggerResponse, UpdateCourseData, UpdateCourseLessonData, UpdateCourseLessonResponse, UpdateCourseModuleData, UpdateCourseModuleResponse, UpdateCourseResponse, UpdateDashboardData, UpdateDashboardResponse, UpdateDashboardWidgetData, UpdateDashboardWidgetResponse, UpdateFinanceAssetData, UpdateFinanceAssetResponse, UpdateFinanceTransactionData, UpdateFinanceTransactionError, UpdateFinanceTransactionResponse, UpdateGalleryAssetData, UpdateGalleryAssetError, UpdateGalleryAssetResponse, UpdateGameAssetData, UpdateGameAssetError, UpdateGameAssetResponse, UpdateGatewaySessionData, UpdateGatewaySessionResponse, UpdateGoalBlueprintPosData, UpdateGoalBlueprintPosResponse, UpdateGoalData, UpdateGoalResponse, UpdateGuildPolicyData, UpdateGuildPolicyResponse, UpdateHermesSessionData, UpdateHermesSessionResponse, UpdateKeyResultData, UpdateKeyResultResponse, UpdateProjectData, UpdateProjectResponse, UpdateQuestData, UpdateQuestError, UpdateQuestResponse, UpdateRetirementConfigData, UpdateRetirementConfigResponse, UpdateRoutineData, UpdateRoutineItemData, UpdateRoutineItemResponse, UpdateRoutineResponse, UpdateServerData, UpdateServerResponse, UpdateTaskData, UpdateTaskResponse, UpsertDailyCheckinData, UpsertDailyCheckinResponse, UpsertMonthlyPlanData, UpsertMonthlyPlanResponse, UpsertWeeklyReviewByKeyData, UpsertWeeklyReviewByKeyResponse, UpsertYearlyCycleData, UpsertYearlyCycleResponse, VerifyAuthData, VerifyAuthError, VerifyAuthResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1157,6 +1157,35 @@ export const getFinanceAssetCandlesOptions = (options: Options<GetFinanceAssetCa
     queryKey: getFinanceAssetCandlesQueryKey(options)
 });
 
+export const getMarketCandlesQueryKey = (options: Options<GetMarketCandlesData>) => createQueryKey('getMarketCandles', options);
+
+export const getMarketCandlesOptions = (options: Options<GetMarketCandlesData>) => queryOptions<GetMarketCandlesResponse, GetMarketCandlesError, GetMarketCandlesResponse, ReturnType<typeof getMarketCandlesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getMarketCandles({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getMarketCandlesQueryKey(options)
+});
+
+export const refreshMarketDataMutation = (options?: Partial<Options<RefreshMarketDataData>>): UseMutationOptions<RefreshMarketDataResponse, RefreshMarketDataError, Options<RefreshMarketDataData>> => {
+    const mutationOptions: UseMutationOptions<RefreshMarketDataResponse, RefreshMarketDataError, Options<RefreshMarketDataData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await refreshMarketData({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const listMonthlyPlansQueryKey = (options?: Options<ListMonthlyPlansData>) => createQueryKey('listMonthlyPlans', options);
 
 export const listMonthlyPlansOptions = (options?: Options<ListMonthlyPlansData>) => queryOptions<ListMonthlyPlansResponse, DefaultError, ListMonthlyPlansResponse, ReturnType<typeof listMonthlyPlansQueryKey>>({
@@ -1200,6 +1229,51 @@ export const upsertMonthlyPlanMutation = (options?: Partial<Options<UpsertMonthl
     };
     return mutationOptions;
 };
+
+export const getPortfolioAllocationHistoryQueryKey = (options?: Options<GetPortfolioAllocationHistoryData>) => createQueryKey('getPortfolioAllocationHistory', options);
+
+export const getPortfolioAllocationHistoryOptions = (options?: Options<GetPortfolioAllocationHistoryData>) => queryOptions<GetPortfolioAllocationHistoryResponse, GetPortfolioAllocationHistoryError, GetPortfolioAllocationHistoryResponse, ReturnType<typeof getPortfolioAllocationHistoryQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getPortfolioAllocationHistory({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getPortfolioAllocationHistoryQueryKey(options)
+});
+
+export const getPortfolioHistoryQueryKey = (options?: Options<GetPortfolioHistoryData>) => createQueryKey('getPortfolioHistory', options);
+
+export const getPortfolioHistoryOptions = (options?: Options<GetPortfolioHistoryData>) => queryOptions<GetPortfolioHistoryResponse, GetPortfolioHistoryError, GetPortfolioHistoryResponse, ReturnType<typeof getPortfolioHistoryQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getPortfolioHistory({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getPortfolioHistoryQueryKey(options)
+});
+
+export const getPortfolioPositionsQueryKey = (options?: Options<GetPortfolioPositionsData>) => createQueryKey('getPortfolioPositions', options);
+
+export const getPortfolioPositionsOptions = (options?: Options<GetPortfolioPositionsData>) => queryOptions<GetPortfolioPositionsResponse, DefaultError, GetPortfolioPositionsResponse, ReturnType<typeof getPortfolioPositionsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getPortfolioPositions({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getPortfolioPositionsQueryKey(options)
+});
 
 export const refreshFinanceQuotesMutation = (options?: Partial<Options<RefreshFinanceQuotesData>>): UseMutationOptions<RefreshFinanceQuotesResponse, DefaultError, Options<RefreshFinanceQuotesData>> => {
     const mutationOptions: UseMutationOptions<RefreshFinanceQuotesResponse, DefaultError, Options<RefreshFinanceQuotesData>> = {
@@ -1292,6 +1366,136 @@ export const createPortfolioSnapshotMutation = (options?: Partial<Options<Create
     const mutationOptions: UseMutationOptions<CreatePortfolioSnapshotResponse, DefaultError, Options<CreatePortfolioSnapshotData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await createPortfolioSnapshot({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listFinanceTransactionsQueryKey = (options?: Options<ListFinanceTransactionsData>) => createQueryKey('listFinanceTransactions', options);
+
+export const listFinanceTransactionsOptions = (options?: Options<ListFinanceTransactionsData>) => queryOptions<ListFinanceTransactionsResponse, DefaultError, ListFinanceTransactionsResponse, ReturnType<typeof listFinanceTransactionsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listFinanceTransactions({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listFinanceTransactionsQueryKey(options)
+});
+
+export const createFinanceTransactionMutation = (options?: Partial<Options<CreateFinanceTransactionData>>): UseMutationOptions<CreateFinanceTransactionResponse, CreateFinanceTransactionError, Options<CreateFinanceTransactionData>> => {
+    const mutationOptions: UseMutationOptions<CreateFinanceTransactionResponse, CreateFinanceTransactionError, Options<CreateFinanceTransactionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createFinanceTransaction({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const importFinanceTransactionsMutation = (options?: Partial<Options<ImportFinanceTransactionsData>>): UseMutationOptions<ImportFinanceTransactionsResponse, ImportFinanceTransactionsError, Options<ImportFinanceTransactionsData>> => {
+    const mutationOptions: UseMutationOptions<ImportFinanceTransactionsResponse, ImportFinanceTransactionsError, Options<ImportFinanceTransactionsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await importFinanceTransactions({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listFinanceImportBatchesQueryKey = (options?: Options<ListFinanceImportBatchesData>) => createQueryKey('listFinanceImportBatches', options);
+
+export const listFinanceImportBatchesOptions = (options?: Options<ListFinanceImportBatchesData>) => queryOptions<ListFinanceImportBatchesResponse, DefaultError, ListFinanceImportBatchesResponse, ReturnType<typeof listFinanceImportBatchesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listFinanceImportBatches({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listFinanceImportBatchesQueryKey(options)
+});
+
+export const deleteFinanceImportBatchMutation = (options?: Partial<Options<DeleteFinanceImportBatchData>>): UseMutationOptions<DeleteFinanceImportBatchResponse, DeleteFinanceImportBatchError, Options<DeleteFinanceImportBatchData>> => {
+    const mutationOptions: UseMutationOptions<DeleteFinanceImportBatchResponse, DeleteFinanceImportBatchError, Options<DeleteFinanceImportBatchData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteFinanceImportBatch({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getFinanceTransactionsTemplateQueryKey = (options?: Options<GetFinanceTransactionsTemplateData>) => createQueryKey('getFinanceTransactionsTemplate', options);
+
+export const getFinanceTransactionsTemplateOptions = (options?: Options<GetFinanceTransactionsTemplateData>) => queryOptions<GetFinanceTransactionsTemplateResponse, DefaultError, GetFinanceTransactionsTemplateResponse, ReturnType<typeof getFinanceTransactionsTemplateQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getFinanceTransactionsTemplate({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getFinanceTransactionsTemplateQueryKey(options)
+});
+
+export const deleteFinanceTransactionMutation = (options?: Partial<Options<DeleteFinanceTransactionData>>): UseMutationOptions<unknown, DeleteFinanceTransactionError, Options<DeleteFinanceTransactionData>> => {
+    const mutationOptions: UseMutationOptions<unknown, DeleteFinanceTransactionError, Options<DeleteFinanceTransactionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteFinanceTransaction({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getFinanceTransactionQueryKey = (options: Options<GetFinanceTransactionData>) => createQueryKey('getFinanceTransaction', options);
+
+export const getFinanceTransactionOptions = (options: Options<GetFinanceTransactionData>) => queryOptions<GetFinanceTransactionResponse, GetFinanceTransactionError, GetFinanceTransactionResponse, ReturnType<typeof getFinanceTransactionQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getFinanceTransaction({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getFinanceTransactionQueryKey(options)
+});
+
+export const updateFinanceTransactionMutation = (options?: Partial<Options<UpdateFinanceTransactionData>>): UseMutationOptions<UpdateFinanceTransactionResponse, UpdateFinanceTransactionError, Options<UpdateFinanceTransactionData>> => {
+    const mutationOptions: UseMutationOptions<UpdateFinanceTransactionResponse, UpdateFinanceTransactionError, Options<UpdateFinanceTransactionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateFinanceTransaction({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

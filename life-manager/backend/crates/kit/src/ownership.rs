@@ -54,6 +54,15 @@ pub const TABLE_OWNERS: &[(&str, Service)] = &[
     ("portfolio_snapshots", Service::Finance),
     ("asset_quote_history", Service::Finance),
     ("fx_rates_cache", Service::Finance),
+    // finance: market data (candles, fetch bookkeeping, dividends/splits, CDI/IPCA, Tesouro
+    // Direto prices) and the transactions ledger with its import batches
+    ("market_candles", Service::Finance),
+    ("market_series", Service::Finance),
+    ("market_events", Service::Finance),
+    ("benchmark_rates", Service::Finance),
+    ("tesouro_prices", Service::Finance),
+    ("portfolio_import_batches", Service::Finance),
+    ("portfolio_transactions", Service::Finance),
     // dashboards
     ("dashboards", Service::Dashboards),
     ("dashboard_widgets", Service::Dashboards),

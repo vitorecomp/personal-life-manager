@@ -156,10 +156,16 @@ impl ServerConfig {
         test_db: &hermes_life_ops::test_support::TestDb,
         static_dist_dir: Option<PathBuf>,
     ) -> Self {
-        let mut life_ops_config = LifeOpsConfig::default();
-        life_ops_config.second_brain_dir = test_db.second_brain_dir.clone();
-        life_ops_config.youtube_lists_db = test_db.youtube_lists_db.clone();
-        life_ops_config.youtube_lists_notes_dir = test_db.youtube_lists_notes_dir.clone();
+        let life_ops_config = LifeOpsConfig {
+            second_brain_dir: test_db.second_brain_dir.clone(),
+            youtube_lists_db: test_db.youtube_lists_db.clone(),
+            youtube_lists_notes_dir: test_db.youtube_lists_notes_dir.clone(),
+            // Tests never reach a real market-data provider (a test sets a local mock's URL).
+            market_data_url: None,
+            bcb_sgs_url: None,
+            tesouro_prices_url: None,
+            ..LifeOpsConfig::default()
+        };
 
         Self {
             host: "127.0.0.1".to_string(),
@@ -548,6 +554,9 @@ impl AppState {
         }
         if roles.contains(&Role::CheckinExport) {
             workers::spawn_checkin_export_worker(self.life_ops.clone());
+        }
+        if roles.contains(&Role::MarketData) {
+            hermes_life_ops::finance::spawn_market_data_worker(self.life_ops.clone());
         }
 
         Ok(())

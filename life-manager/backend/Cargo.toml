@@ -26,9 +26,13 @@ anyhow = "1.0.104"
 argon2 = "0.6.0"
 base64 = "0.22.1"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
+# B3 Investor Area XLSX exports (pure Rust: zip with deflate only, quick-xml).
+calamine = { version = "0.39.0", default-features = false }
 chrono = { version = "0.4.45", features = ["serde"] }
 # Cron parsing for `agent_triggers.next_run_at` (already pulled in by tokio-cron-scheduler).
 croner = "3.0.1"
+# B3 / template CSV imports and the Tesouro Transparente price file.
+csv = "1.4.0"
 dotenvy = "0.15.7"
 eventsource-stream = "0.2.3"
 futures = "0.3"

@@ -2845,6 +2845,106 @@
         }
       }
     },
+    "/api/finance/market/candles": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "getMarketCandles",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "description": "App symbol (PETR4, AAPL, BTC, a Tesouro title) or provider symbol (PETR4.SA, ^BVSP, ^GSPC, BRL=X)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "interval",
+            "in": "query",
+            "description": "15m | 1d | 1wk (default: 15m for 1D/7D, 1wk for 5Y/ALL, else 1d). 1wk is aggregated from daily bars; 15m falls back to 1d when no intraday bars are stored",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "description": "1D | 7D | 1M | 6M | 1Y | YTD | 5Y | ALL (default 1M; 1D = the last session)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored candles (prices as numbers in the asset's currency), dividends and splits; `source: none` and no candles when nothing is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketCandlesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing symbol, unknown range or interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/market/refresh": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "refreshMarketData",
+        "requestBody": {
+          "description": "Optional; `symbols` limits the refresh (app or provider symbols)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketRefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Fetched now, ignoring exchange hours (also the daily CDI/IPCA/Tesouro passes when due)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketRefreshResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "market_data_disabled: MARKET_DATA_URL is unset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/monthly-plans": {
       "get": {
         "tags": [
@@ -2943,6 +3043,146 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MonthlyInvestmentPlan"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/portfolio/allocation-history": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "getPortfolioAllocationHistory",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "1M | 6M | 1Y (default) | YTD | ALL",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "description": "Base currency BRL (default) or USD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "description": "class (default; keyed like the retirement macro-class targets when set) or currency",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Weekly weights and the targets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationHistoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown range, currency or grouping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/portfolio/history": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "getPortfolioHistory",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "1M | 6M | 1Y (default) | YTD | ALL (also 3M, 2Y, 5Y)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "description": "Base currency BRL (default) or USD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Portfolio value candles in base-currency cents (Σ quantity × split factor × OHLC × FX per day; `h`/`l` sum the holdings' highs/lows, so they bound the real intraday range), the invested line, the TWR index and the IBOVESPA / S&P 500 / CDI / IPCA benchmarks indexed to 100",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioHistoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown range or currency",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/portfolio/positions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "getPortfolioPositions",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "description": "Base currency BRL (default) or USD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open and closed positions with P&L; base-currency cost basis uses the USD/BRL rate of each trade date, market value today's rate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionsResponse"
                 }
               }
             }
@@ -3124,6 +3364,372 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PortfolioSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "listFinanceTransactions",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "query",
+            "description": "Only this asset's transactions",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Trade date on or after (YYYY-MM-DD)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Trade date on or before (YYYY-MM-DD)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ledger entries, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PortfolioTransaction"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "createFinanceTransaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTransactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded; the asset's quantity and average cost are recomputed from its ledger (quantity 0 moves it to the watchlist)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioTransaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid kind/quantity/price, or a currency other than the asset's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown asset: create it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/import": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "importFinanceTransactions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportTransactionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Per-row statuses (new / duplicate / skipped / error) and the assets the import creates; with `dry_run: false` the new rows are committed in one transaction (the file itself is never stored) and `batch_id` is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportTransactionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid base64, unreadable or unrecognised file (B3 Negociação, B3 Movimentação or the template, as .xlsx or .csv)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/imports": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "listFinanceImportBatches",
+        "responses": {
+          "200": {
+            "description": "Committed imports, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImportBatch"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/imports/{batch_id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "deleteFinanceImportBatch",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "description": "Import batch UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Undone: the batch's transactions are deleted, holdings recomputed, and assets it created removed when nothing else uses them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteImportBatchResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/template.csv": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "getFinanceTransactionsTemplate",
+        "responses": {
+          "200": {
+            "description": "The generic import template: header `date,kind,symbol,quantity,price,fees,currency,broker,notes` and example rows (dates ISO or dd/MM/yyyy, decimal dot or comma, kinds = the ledger kinds)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "getFinanceTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transaction UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ledger entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioTransaction"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "deleteFinanceTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transaction UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{id, deleted: true}`; holdings recomputed",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "updateFinanceTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transaction UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTransactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated; holdings recomputed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioTransaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -9014,6 +9620,71 @@
           }
         ]
       },
+      "AllocationHistoryResponse": {
+        "type": "object",
+        "description": "`GET /api/finance/portfolio/allocation-history`.",
+        "required": [
+          "currency",
+          "range",
+          "by",
+          "points",
+          "targets"
+        ],
+        "properties": {
+          "by": {
+            "type": "string",
+            "description": "`class` or `currency`."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllocationPoint"
+            },
+            "description": "Weekly points."
+          },
+          "range": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "object",
+            "description": "Target percent per key: the retirement macro-class targets when set (by class), else the\nsummed `target_weight_pct` of the holdings.",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AllocationPoint": {
+        "type": "object",
+        "required": [
+          "t",
+          "weights"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "weights": {
+            "type": "object",
+            "description": "Percent per key (class or currency), summing to 100 when the portfolio has value.",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "AllocationResponse": {
         "type": "object",
         "required": [
@@ -11600,6 +12271,36 @@
               "null"
             ]
           },
+          "fi_index": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FixedIncomeIndex"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fi_maturity_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "fi_rate_pct": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fi_start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
           "id": {
             "type": [
               "string",
@@ -11625,6 +12326,13 @@
               "null"
             ],
             "format": "int64"
+          },
+          "provider_symbol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Market-data symbol override (else derived)."
           },
           "quantity": {
             "type": "string"
@@ -12013,6 +12721,83 @@
           }
         }
       },
+      "CreateTransactionRequest": {
+        "type": "object",
+        "description": "`POST /api/finance/transactions`. The asset is given by `asset_id` or by its `symbol`; it must\nexist (create it first).",
+        "required": [
+          "kind",
+          "trade_date"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "broker": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CurrencyCode",
+                "description": "Defaults to the asset's currency (and must match it)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fees_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransactionKind"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "price_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "split_ratio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "symbol": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "trade_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "CreateWidgetRequest": {
         "type": "object",
         "required": [
@@ -12320,6 +13105,31 @@
           "all"
         ]
       },
+      "DeleteImportBatchResponse": {
+        "type": "object",
+        "description": "`DELETE /api/finance/transactions/imports/{batch_id}`.",
+        "required": [
+          "batch_id",
+          "deleted",
+          "deleted_assets"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deleted": {
+            "type": "integer",
+            "description": "Transactions removed.",
+            "minimum": 0
+          },
+          "deleted_assets": {
+            "type": "integer",
+            "description": "Assets the import had created that were removed with it.",
+            "minimum": 0
+          }
+        }
+      },
       "DispatchAgentRequest": {
         "type": "object",
         "properties": {
@@ -12610,6 +13420,15 @@
             "format": "int32"
           }
         }
+      },
+      "FixedIncomeIndex": {
+        "type": "string",
+        "description": "How a bank fixed-income asset (CDB, LCI, LCA) grows: a percentage of CDI, IPCA plus a real\nrate, or a fixed annual rate.",
+        "enum": [
+          "cdi",
+          "ipca",
+          "prefixed"
+        ]
       },
       "FlowEdge": {
         "type": "object",
@@ -15238,6 +16057,72 @@
           }
         ]
       },
+      "HistoryBenchmarks": {
+        "type": "object",
+        "required": [
+          "ibov",
+          "sp500",
+          "cdi",
+          "ipca"
+        ],
+        "properties": {
+          "cdi": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeValue"
+            }
+          },
+          "ibov": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeValue"
+            }
+          },
+          "ipca": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeValue"
+            }
+          },
+          "sp500": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeValue"
+            }
+          }
+        }
+      },
+      "HistoryCoverage": {
+        "type": "object",
+        "required": [
+          "missing",
+          "missing_benchmarks"
+        ],
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First date with portfolio data in the range."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Holdings without price data (valued flat at their last known / manual price)."
+          },
+          "missing_benchmarks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Benchmarks without data (`ibov`, `sp500`, `cdi`, `ipca`)."
+          }
+        }
+      },
       "IdealWeekBlock": {
         "type": "object",
         "required": [
@@ -15342,6 +16227,97 @@
           }
         }
       },
+      "ImportBatch": {
+        "type": "object",
+        "description": "One committed import (`GET /api/finance/transactions/imports`).",
+        "required": [
+          "id",
+          "filename",
+          "kind",
+          "rows_total",
+          "rows_imported",
+          "rows_duplicate",
+          "rows_skipped",
+          "created_asset_ids",
+          "created_at"
+        ],
+        "properties": {
+          "created_asset_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Assets the import created (removed again by undo when nothing else uses them)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportBatchKind"
+          },
+          "rows_duplicate": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows_imported": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows_skipped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows_total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "transactions_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Transactions of this batch still in the ledger."
+          }
+        }
+      },
+      "ImportBatchKind": {
+        "type": "string",
+        "enum": [
+          "b3_negociacao",
+          "b3_movimentacao",
+          "template"
+        ]
+      },
+      "ImportNewAsset": {
+        "type": "object",
+        "required": [
+          "ticker",
+          "name",
+          "asset_class",
+          "currency"
+        ],
+        "properties": {
+          "asset_class": {
+            "$ref": "#/components/schemas/AssetClass"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ticker": {
+            "type": "string"
+          }
+        }
+      },
       "ImportOutlineRequest": {
         "type": "object",
         "required": [
@@ -15350,6 +16326,207 @@
         "properties": {
           "outline_text": {
             "type": "string"
+          }
+        }
+      },
+      "ImportOverride": {
+        "type": "object",
+        "description": "Class and currency to use for a ticker the import would create.",
+        "properties": {
+          "asset_class": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CurrencyCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ImportRow": {
+        "type": "object",
+        "required": [
+          "row",
+          "status"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "row": {
+            "type": "integer",
+            "description": "1-based line of the file (the header is a line too).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportRowStatus"
+          },
+          "ticker": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ImportRowStatus": {
+        "type": "string",
+        "enum": [
+          "new",
+          "duplicate",
+          "skipped",
+          "error"
+        ]
+      },
+      "ImportTotals": {
+        "type": "object",
+        "required": [
+          "new",
+          "duplicate",
+          "skipped",
+          "error"
+        ],
+        "properties": {
+          "duplicate": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "new": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportTransactionsRequest": {
+        "type": "object",
+        "description": "`POST /api/finance/transactions/import`. The file is parsed, never stored.",
+        "required": [
+          "filename",
+          "content_base64"
+        ],
+        "properties": {
+          "content_base64": {
+            "type": "string",
+            "description": "The `.xlsx` or `.csv` file, base64."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "`true`: only report what would happen."
+          },
+          "filename": {
+            "type": "string"
+          },
+          "overrides": {
+            "type": "object",
+            "description": "Per ticker (upper case), for tickers the import creates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImportOverride"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ImportTransactionsResponse": {
+        "type": "object",
+        "required": [
+          "dry_run",
+          "kind",
+          "rows",
+          "new_assets",
+          "totals"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set when the import was committed."
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportBatchKind",
+            "description": "The format recognised."
+          },
+          "new_assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportNewAsset"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRow"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ImportTotals"
           }
         }
       },
@@ -15628,6 +16805,219 @@
           },
           "user": {
             "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "MarketCandle": {
+        "type": "object",
+        "description": "One OHLCV bar. `t` is unix seconds (daily bars: 00:00 UTC of the exchange-local date).",
+        "required": [
+          "t",
+          "o",
+          "h",
+          "l",
+          "c"
+        ],
+        "properties": {
+          "c": {
+            "type": "number",
+            "format": "double"
+          },
+          "h": {
+            "type": "number",
+            "format": "double"
+          },
+          "l": {
+            "type": "number",
+            "format": "double"
+          },
+          "o": {
+            "type": "number",
+            "format": "double"
+          },
+          "t": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "v": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "MarketCandlesResponse": {
+        "type": "object",
+        "description": "`GET /api/finance/market/candles`.",
+        "required": [
+          "symbol",
+          "interval",
+          "range",
+          "candles",
+          "events",
+          "source"
+        ],
+        "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "candles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketCandle"
+            }
+          },
+          "currency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CurrencyCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketEvent"
+            }
+          },
+          "interval": {
+            "type": "string",
+            "description": "`15m`, `1d` or `1wk` (weekly bars are aggregated from the daily ones)."
+          },
+          "provider_symbol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider symbol the data belongs to (`PETR4.SA`, `BTC-BRL`, `^BVSP`, `BRL=X`;\n`TESOURO:<title>:<maturity>` for Tesouro Direto titles)."
+          },
+          "range": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "`yahoo`, `tesouro`, or `none` when nothing is stored for the symbol."
+          },
+          "symbol": {
+            "type": "string",
+            "description": "The symbol asked for (an app symbol such as `PETR4`, or a provider symbol such as `^BVSP`)."
+          }
+        }
+      },
+      "MarketEvent": {
+        "type": "object",
+        "description": "A dividend (`amount` per share, asset currency) or a split (`ratio` = numerator / denominator,\ne.g. 2 for a 2:1 split, 0.1 for a 1:10 reverse split).",
+        "required": [
+          "t",
+          "kind"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "denominator": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MarketEventKind"
+          },
+          "numerator": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "t": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MarketEventKind": {
+        "type": "string",
+        "enum": [
+          "dividend",
+          "split"
+        ]
+      },
+      "MarketRefreshFailure": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          }
+        }
+      },
+      "MarketRefreshRequest": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "App or provider symbols; absent = every asset, benchmark and the USD/BRL rate."
+          }
+        }
+      },
+      "MarketRefreshResponse": {
+        "type": "object",
+        "description": "`POST /api/finance/market/refresh`.",
+        "required": [
+          "refreshed",
+          "failed",
+          "as_of"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketRefreshFailure"
+            }
+          },
+          "refreshed": {
+            "type": "integer",
+            "description": "How many provider symbols were fetched successfully.",
+            "minimum": 0
           }
         }
       },
@@ -16033,6 +17423,38 @@
               "null"
             ]
           },
+          "fi_index": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FixedIncomeIndex",
+                "description": "Bank fixed income (CDB/LCI/LCA): how it grows. `None` for everything else."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fi_maturity_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "fi_rate_pct": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "% of CDI (`cdi`), real rate % a.a. over IPCA (`ipca`), or % a.a. (`prefixed`)."
+          },
+          "fi_start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -16057,6 +17479,13 @@
             ],
             "format": "int64"
           },
+          "provider_symbol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Market-data symbol (`PETR4.SA`, `BTC-BRL`, `VOO`); `None` = derived from the symbol, class\nand currency (see `/api/finance/market/candles`)."
+          },
           "quantity": {
             "type": "string"
           },
@@ -16075,6 +17504,196 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PortfolioHistoryResponse": {
+        "type": "object",
+        "description": "`GET /api/finance/portfolio/history`.",
+        "required": [
+          "currency",
+          "range",
+          "interval",
+          "candles",
+          "invested",
+          "twr",
+          "benchmarks",
+          "as_of",
+          "coverage",
+          "approximate"
+        ],
+        "properties": {
+          "approximate": {
+            "type": "boolean",
+            "description": "No transactions: today's quantities are used for the whole range."
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "benchmarks": {
+            "$ref": "#/components/schemas/HistoryBenchmarks",
+            "description": "Indexed to 100 at the range start, in the base currency."
+          },
+          "candles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueCandle"
+            },
+            "description": "Σ quantity × split factor × OHLC × FX per day. `o`/`c` are exact sums; `h`/`l` sum each\nholding's high/low, so they are an upper/lower bound of the portfolio's intraday range."
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/HistoryCoverage"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "interval": {
+            "type": "string",
+            "description": "`1d`, or `1wk` when the range spans more than two years."
+          },
+          "invested": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeValue"
+            },
+            "description": "Net contributions to date (buys minus sell proceeds), base-currency cents."
+          },
+          "range": {
+            "type": "string"
+          },
+          "twr": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeValue"
+            },
+            "description": "Time-weighted return index, 100 at the range start."
+          }
+        }
+      },
+      "PortfolioPosition": {
+        "type": "object",
+        "description": "One holding (open, or closed with `closed: true`). Native amounts are cents of the asset's\ncurrency; `_base_` amounts are cents of the requested base currency (market value at today's\nFX, cost basis at the FX of each trade date).",
+        "required": [
+          "asset_id",
+          "symbol",
+          "asset_class",
+          "currency",
+          "quantity",
+          "avg_cost_cents",
+          "cost_basis_cents",
+          "cost_basis_base_cents",
+          "price_cents",
+          "market_value_cents",
+          "market_value_base_cents",
+          "unrealized_pnl_cents",
+          "unrealized_pnl_base_cents",
+          "unrealized_pnl_pct",
+          "realized_pnl_cents",
+          "dividends_cents",
+          "total_return_cents",
+          "total_return_pct",
+          "weight_pct",
+          "closed",
+          "price_source",
+          "from_ledger"
+        ],
+        "properties": {
+          "asset_class": {
+            "$ref": "#/components/schemas/AssetClass"
+          },
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "avg_cost_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "cost_basis_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cost_basis_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "day_change_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "dividends_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from_ledger": {
+            "type": "boolean",
+            "description": "Whether the position comes from the ledger (else the asset's manual quantity and cost)."
+          },
+          "market_value_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "market_value_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "price_source": {
+            "type": "string",
+            "description": "`yahoo`, `tesouro`, `fixed_income`, `manual`, ... (where `price_cents` came from)."
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "realized_pnl_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "total_return_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_return_pct": {
+            "type": "number",
+            "format": "double"
+          },
+          "unrealized_pnl_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unrealized_pnl_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unrealized_pnl_pct": {
+            "type": "number",
+            "format": "double"
+          },
+          "weight_pct": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -16119,6 +17738,182 @@
           "total_usd_cents": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PortfolioTransaction": {
+        "type": "object",
+        "description": "One ledger entry. For `split` / `bonus` `quantity` is the shares added (or `split_ratio` new\nshares per old share); for `dividend` / `jcp` / `fee` the amount is `total_cents` (else\n`quantity × price_cents`).",
+        "required": [
+          "id",
+          "asset_id",
+          "kind",
+          "trade_date",
+          "quantity",
+          "fees_cents",
+          "currency",
+          "source",
+          "notes",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "broker": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fees_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransactionKind"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "price_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TransactionSource"
+          },
+          "split_ratio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "symbol": {
+            "type": "string",
+            "description": "The asset's symbol (joined, for display)."
+          },
+          "total_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "trade_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PositionTotals": {
+        "type": "object",
+        "required": [
+          "cost_basis_base_cents",
+          "market_value_base_cents",
+          "unrealized_pnl_base_cents",
+          "realized_pnl_base_cents",
+          "dividends_base_cents",
+          "total_return_base_cents",
+          "total_return_pct"
+        ],
+        "properties": {
+          "cost_basis_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dividends_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "market_value_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "realized_pnl_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_return_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_return_pct": {
+            "type": "number",
+            "format": "double"
+          },
+          "unrealized_pnl_base_cents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PositionsResponse": {
+        "type": "object",
+        "description": "`GET /api/finance/portfolio/positions`.",
+        "required": [
+          "currency",
+          "as_of",
+          "fx_usd_brl",
+          "positions",
+          "totals"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "fx_usd_brl": {
+            "type": "string",
+            "description": "BRL per 1 USD used for today's values."
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioPosition"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PositionTotals"
           }
         }
       },
@@ -18039,6 +19834,36 @@
           },
           {
             "type": "object",
+            "description": "Portfolio data changed without a user request in the same tab: market data refreshed\n(prices, candles, FX, benchmark rates), ledger changes or an import (`reason`: `market_refresh`,\n`ledger`, `import`). The web refetches its finance queries.",
+            "required": [
+              "reason",
+              "timestamp",
+              "type"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "symbols": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "portfolio_updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "goal_id",
               "title",
@@ -18815,6 +20640,23 @@
           }
         }
       },
+      "TimeValue": {
+        "type": "object",
+        "required": [
+          "t",
+          "v"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "v": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "TimerMode": {
         "type": "string",
         "enum": [
@@ -18865,6 +20707,56 @@
             "format": "double"
           }
         }
+      },
+      "TransactionKind": {
+        "type": "string",
+        "enum": [
+          "buy",
+          "sell",
+          "dividend",
+          "jcp",
+          "split",
+          "bonus",
+          "fee",
+          "transfer_in",
+          "transfer_out"
+        ]
+      },
+      "TransactionListQuery": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Inclusive `YYYY-MM-DD`."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Inclusive `YYYY-MM-DD`."
+          }
+        }
+      },
+      "TransactionSource": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "b3_import",
+          "template_import"
+        ]
       },
       "TriggerContext": {
         "type": "string",
@@ -19771,6 +21663,36 @@
               "null"
             ]
           },
+          "fi_index": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FixedIncomeIndex"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fi_maturity_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "fi_rate_pct": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fi_start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
           "in_portfolio": {
             "type": [
               "boolean",
@@ -19795,6 +21717,13 @@
               "null"
             ],
             "format": "int64"
+          },
+          "provider_symbol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent = unchanged, `null` (or empty) = derive it again."
           },
           "quantity": {
             "type": [
@@ -20258,6 +22187,74 @@
           }
         }
       },
+      "UpdateTransactionRequest": {
+        "type": "object",
+        "description": "`PATCH /api/finance/transactions/{id}`: absent fields stay; `null` clears the nullable ones.",
+        "properties": {
+          "broker": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fees_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "split_ratio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "trade_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
       "UpdateWidgetRequest": {
         "type": "object",
         "properties": {
@@ -20528,6 +22525,39 @@
           "operator",
           "viewer"
         ]
+      },
+      "ValueCandle": {
+        "type": "object",
+        "description": "Portfolio value OHLC in base-currency cents.",
+        "required": [
+          "t",
+          "o",
+          "h",
+          "l",
+          "c"
+        ],
+        "properties": {
+          "c": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "h": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "l": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "o": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "t": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "VaultEmbeddingRecord": {
         "type": "object",

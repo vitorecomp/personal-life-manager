@@ -1,0 +1,8 @@
+date,kind,symbol,quantity,price,fees,currency,broker,notes
+2024-01-15,buy,AAPL,10,185.50,1.00,USD,Interactive Brokers,first lot
+2024-02-01,buy,BTC,0.05,42000,0,USD,Binance,
+2024-03-10,dividend,AAPL,10,0.24,0,USD,Interactive Brokers,quarterly dividend
+2024-04-02,sell,AAPL,5,170.25,1.00,USD,Interactive Brokers,
+15/05/2024,buy,ETH,"0,5","15000,00",0,BRL,Mercado Bitcoin,decimal comma
+2024-06-01,swap,AAPL,1,1,0,USD,,unknown kind
+2024-06-02,buy,MSFT,1,,0,USD,,no price

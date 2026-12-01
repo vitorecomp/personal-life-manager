@@ -42,6 +42,16 @@ pub struct LifeOpsConfig {
     pub public_base_url: String,
     pub fx_api_url: Option<String>,
     pub quote_api_url: Option<String>,
+    /// Yahoo chart API base (`MARKET_DATA_URL`, e.g. `https://query1.finance.yahoo.com`).
+    /// `None` = market data disabled (legacy `QUOTE_API_URL` path and synthetic candles).
+    pub market_data_url: Option<String>,
+    /// Banco Central SGS base (`BCB_SGS_URL`, e.g. `https://api.bcb.gov.br`): CDI and IPCA.
+    /// `None` = no CDI/IPCA benchmarks or CDI-indexed growth.
+    pub bcb_sgs_url: Option<String>,
+    /// Tesouro Transparente's price CSV (`TESOURO_PRICES_URL`). `None` = no Tesouro Direto prices.
+    pub tesouro_prices_url: Option<String>,
+    /// Seconds between market-data worker passes (`MARKET_REFRESH_SECS`, default 900, min 60).
+    pub market_refresh_secs: u64,
     pub hermes_gateway_url: String,
 }
 
@@ -92,6 +102,23 @@ impl LifeOpsConfig {
             .unwrap_or_else(|| "http://127.0.0.1:8080".to_string());
         let fx_api_url = std::env::var("FX_API_URL").ok().filter(|v| !v.trim().is_empty());
         let quote_api_url = std::env::var("QUOTE_API_URL").ok().filter(|v| !v.trim().is_empty());
+        let url_setting = |key: &str| {
+            std::env::var(key)
+                .ok()
+                .map(|v| v.trim().trim_end_matches('/').to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let market_data_url = url_setting("MARKET_DATA_URL");
+        let bcb_sgs_url = url_setting("BCB_SGS_URL");
+        let tesouro_prices_url = std::env::var("TESOURO_PRICES_URL")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        let market_refresh_secs = std::env::var("MARKET_REFRESH_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(900)
+            .max(60);
         let hermes_gateway_url = std::env::var("HERMES_GATEWAY_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
@@ -110,6 +137,10 @@ impl LifeOpsConfig {
             public_base_url,
             fx_api_url,
             quote_api_url,
+            market_data_url,
+            bcb_sgs_url,
+            tesouro_prices_url,
+            market_refresh_secs,
             hermes_gateway_url,
         }
     }
@@ -128,6 +159,11 @@ impl LifeOpsConfig {
             public_base_url: "http://127.0.0.1:8080".to_string(),
             fx_api_url: None,
             quote_api_url: None,
+            // Tests never reach a real provider: point these at a local mock server.
+            market_data_url: None,
+            bcb_sgs_url: None,
+            tesouro_prices_url: None,
+            market_refresh_secs: 900,
             hermes_gateway_url: "http://127.0.0.1:8642/v1".to_string(),
         }
     }

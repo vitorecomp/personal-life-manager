@@ -1,9 +1,14 @@
-//! Finance: portfolio, quotes, monthly plans and the FIRE simulator.
+//! Finance: portfolio, quotes, monthly plans and the FIRE simulator; market data, the
+//! transactions ledger (manual entries, B3 / template imports) and the portfolio views.
 //!
-//! Routes owned by the `finance` service (`crate::topology::Service`); the handlers moved here
-//! unchanged from the single `build_router`.
+//! Routes owned by the `finance` service (`crate::topology::Service`).
+
+use axum::extract::DefaultBodyLimit;
 
 use super::prelude::*;
+
+/// Largest import request (the file travels base64-encoded in JSON).
+const IMPORT_BODY_MAX_BYTES: usize = 12 * 1024 * 1024;
 
 pub fn routes() -> Routes {
     Routes::new()
@@ -77,6 +82,250 @@ pub fn routes() -> Routes {
             "/api/finance/snapshots",
             get(handle_list_snapshots).post(handle_create_snapshot),
         )
+        // Market data
+        .route("/api/finance/market/candles", get(handle_market_candles))
+        .route("/api/finance/market/refresh", post(handle_market_refresh))
+        // Transactions ledger and imports
+        .route(
+            "/api/finance/transactions",
+            get(handle_list_transactions).post(handle_create_transaction),
+        )
+        .route(
+            "/api/finance/transactions/template.csv",
+            get(handle_transactions_template),
+        )
+        .route(
+            "/api/finance/transactions/import",
+            post(handle_import_transactions).layer(DefaultBodyLimit::max(IMPORT_BODY_MAX_BYTES)),
+        )
+        .route(
+            "/api/finance/transactions/imports",
+            get(handle_list_import_batches),
+        )
+        .route(
+            "/api/finance/transactions/imports/{batch_id}",
+            delete(handle_delete_import_batch),
+        )
+        .route(
+            "/api/finance/transactions/{id}",
+            get(handle_get_transaction)
+                .patch(handle_update_transaction)
+                .put(handle_update_transaction)
+                .delete(handle_delete_transaction),
+        )
+        // Portfolio views
+        .route(
+            "/api/finance/portfolio/positions",
+            get(handle_portfolio_positions),
+        )
+        .route(
+            "/api/finance/portfolio/history",
+            get(handle_portfolio_history),
+        )
+        .route(
+            "/api/finance/portfolio/allocation-history",
+            get(handle_allocation_history),
+        )
+}
+
+fn currency_param(params: &HashMap<String, String>) -> ServerResult<Option<CurrencyCode>> {
+    match params
+        .get("currency")
+        .or_else(|| params.get("base_currency"))
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+    {
+        None => Ok(None),
+        Some(raw) => serde_json::from_value::<CurrencyCode>(Value::String(raw.clone()))
+            .map(Some)
+            .map_err(|_| {
+                ServerError(ApiError::bad_request(format!(
+                    "currency must be BRL or USD (got '{raw}')"
+                )))
+            }),
+    }
+}
+
+/// 503 `market_data_disabled` (MARKET_DATA_URL unset).
+fn market_data_disabled() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({
+            "error": "market_data_disabled",
+            "message": "Market data is disabled: set MARKET_DATA_URL (e.g. https://query1.finance.yahoo.com) and restart the finance service"
+        })),
+    )
+        .into_response()
+}
+
+async fn handle_market_candles(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<MarketCandlesResponse>> {
+    let symbol = params
+        .get("symbol")
+        .or_else(|| params.get("ticker"))
+        .map(String::as_str)
+        .unwrap_or("");
+    let range = params.get("range").map(String::as_str).unwrap_or("1M");
+    let interval = params.get("interval").map(String::as_str);
+    let res = state
+        .life_ops
+        .get_market_candles(symbol, interval, range)
+        .await?;
+    Ok(Json(res))
+}
+
+async fn handle_market_refresh(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> ServerResult<Response> {
+    if !state.life_ops.market_data_enabled() {
+        return Ok(market_data_disabled());
+    }
+    let req: MarketRefreshRequest = parse_optional_json_bytes(&body)?;
+    let res = state.life_ops.refresh_market_data(req.symbols).await?;
+    Ok(Json(res).into_response())
+}
+
+async fn handle_list_transactions(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<Vec<PortfolioTransaction>>> {
+    let parse_date = |key: &str| -> ServerResult<Option<NaiveDate>> {
+        match params.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(raw) => NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+                .map(Some)
+                .map_err(|_| {
+                    ServerError(ApiError::bad_request(format!("{key} must be YYYY-MM-DD")))
+                }),
+        }
+    };
+    let asset_id = match params
+        .get("asset_id")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(raw) => Some(
+            Uuid::parse_str(raw)
+                .map_err(|_| ServerError(ApiError::bad_request("asset_id must be a UUID")))?,
+        ),
+    };
+    let query = TransactionListQuery {
+        asset_id,
+        from: parse_date("from")?,
+        to: parse_date("to")?,
+    };
+    Ok(Json(state.life_ops.list_transactions(query).await?))
+}
+
+async fn handle_create_transaction(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> ServerResult<(StatusCode, Json<PortfolioTransaction>)> {
+    let req: CreateTransactionRequest = parse_json_bytes(&body)?;
+    let created = state.life_ops.create_transaction(req).await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn handle_get_transaction(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+) -> ServerResult<Json<PortfolioTransaction>> {
+    Ok(Json(state.life_ops.get_transaction(id).await?))
+}
+
+async fn handle_update_transaction(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+    body: Bytes,
+) -> ServerResult<Json<PortfolioTransaction>> {
+    let req: UpdateTransactionRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.life_ops.update_transaction(id, req).await?))
+}
+
+async fn handle_delete_transaction(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+) -> ServerResult<Json<Value>> {
+    state.life_ops.delete_transaction(id).await?;
+    Ok(Json(json!({ "id": id, "deleted": true })))
+}
+
+async fn handle_transactions_template() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"transactions-template.csv\"",
+            ),
+        ],
+        hermes_life_ops::finance::import::TEMPLATE_CSV,
+    )
+        .into_response()
+}
+
+async fn handle_import_transactions(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> ServerResult<Json<ImportTransactionsResponse>> {
+    let req: ImportTransactionsRequest = parse_json_bytes(&body)?;
+    Ok(Json(state.life_ops.import_transactions(req).await?))
+}
+
+async fn handle_list_import_batches(
+    State(state): State<AppState>,
+) -> ServerResult<Json<Vec<ImportBatch>>> {
+    Ok(Json(state.life_ops.list_import_batches().await?))
+}
+
+async fn handle_delete_import_batch(
+    State(state): State<AppState>,
+    AxumPath(batch_id): AxumPath<Uuid>,
+) -> ServerResult<Json<DeleteImportBatchResponse>> {
+    Ok(Json(state.life_ops.delete_import_batch(batch_id).await?))
+}
+
+async fn handle_portfolio_positions(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<PositionsResponse>> {
+    let currency = currency_param(&params)?;
+    Ok(Json(
+        state.life_ops.get_portfolio_positions(currency).await?,
+    ))
+}
+
+async fn handle_portfolio_history(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<PortfolioHistoryResponse>> {
+    let currency = currency_param(&params)?;
+    let range = params.get("range").map(String::as_str).unwrap_or("1Y");
+    Ok(Json(
+        state
+            .life_ops
+            .get_portfolio_history(range, currency)
+            .await?,
+    ))
+}
+
+async fn handle_allocation_history(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> ServerResult<Json<AllocationHistoryResponse>> {
+    let currency = currency_param(&params)?;
+    let range = params.get("range").map(String::as_str).unwrap_or("1Y");
+    let by = params.get("by").map(String::as_str).unwrap_or("class");
+    Ok(Json(
+        state
+            .life_ops
+            .get_allocation_history(range, currency, by)
+            .await?,
+    ))
 }
 
 // =============================================================================

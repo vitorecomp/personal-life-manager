@@ -191,6 +191,39 @@ export type AgentWithTelemetry = Agent & {
     triggers?: Array<AgentTrigger>;
 };
 
+/**
+ * `GET /api/finance/portfolio/allocation-history`.
+ */
+export type AllocationHistoryResponse = {
+    /**
+     * `class` or `currency`.
+     */
+    by: string;
+    currency: CurrencyCode;
+    /**
+     * Weekly points.
+     */
+    points: Array<AllocationPoint>;
+    range: string;
+    /**
+     * Target percent per key: the retirement macro-class targets when set (by class), else the
+     * summed `target_weight_pct` of the holdings.
+     */
+    targets: {
+        [key: string]: number;
+    };
+};
+
+export type AllocationPoint = {
+    t: number;
+    /**
+     * Percent per key (class or currency), summing to 100 when the portfolio has value.
+     */
+    weights: {
+        [key: string]: number;
+    };
+};
+
 export type AllocationResponse = {
     base_currency?: CurrencyCode;
     fx_usd_brl: string;
@@ -868,11 +901,19 @@ export type CreatePortfolioAssetRequest = {
     currency?: CurrencyCode;
     current_price_cents?: number;
     dividend_yield_pct?: string | null;
+    fi_index?: FixedIncomeIndex | null;
+    fi_maturity_date?: string | null;
+    fi_rate_pct?: string | null;
+    fi_start_date?: string | null;
     id?: string | null;
     in_portfolio?: boolean;
     is_watchlist?: boolean | null;
     name: string;
     previous_close_cents?: number | null;
+    /**
+     * Market-data symbol override (else derived).
+     */
+    provider_symbol?: string | null;
     quantity?: string;
     symbol: string;
     target_weight_pct?: string;
@@ -969,6 +1010,25 @@ export type CreateTimeSessionRequest = {
     work_minutes?: number | null;
 };
 
+/**
+ * `POST /api/finance/transactions`. The asset is given by `asset_id` or by its `symbol`; it must
+ * exist (create it first).
+ */
+export type CreateTransactionRequest = {
+    asset_id?: string | null;
+    broker?: string | null;
+    currency?: CurrencyCode | null;
+    fees_cents?: number;
+    kind: TransactionKind;
+    notes?: string;
+    price_cents?: number | null;
+    quantity?: string;
+    split_ratio?: string | null;
+    symbol?: string | null;
+    total_cents?: number | null;
+    trade_date: string;
+};
+
 export type CreateWidgetRequest = {
     grid_rect?: GridRect;
     refresh_interval_seconds?: number;
@@ -1043,6 +1103,21 @@ export type DashboardWithWidgets = Dashboard & {
 
 export type DayProfile = 'workday' | 'weekend' | 'travel' | 'minimum_viable' | 'all';
 
+/**
+ * `DELETE /api/finance/transactions/imports/{batch_id}`.
+ */
+export type DeleteImportBatchResponse = {
+    batch_id: string;
+    /**
+     * Transactions removed.
+     */
+    deleted: number;
+    /**
+     * Assets the import had created that were removed with it.
+     */
+    deleted_assets: number;
+};
+
 export type DispatchAgentRequest = {
     dry_run?: boolean | null;
     estimated_cost_cents?: number | null;
@@ -1113,6 +1188,12 @@ export type FireTrajectoryPoint = {
     total_contributions_cents: number;
     year_offset: number;
 };
+
+/**
+ * How a bank fixed-income asset (CDB, LCI, LCA) grows: a percentage of CDI, IPCA plus a real
+ * rate, or a fixed annual rate.
+ */
+export type FixedIncomeIndex = 'cdi' | 'ipca' | 'prefixed';
 
 export type FlowEdge = {
     edge_type: string;
@@ -1971,6 +2052,28 @@ export type HermesStreamEvent = {
     undo_ids: Array<string>;
 };
 
+export type HistoryBenchmarks = {
+    cdi: Array<TimeValue>;
+    ibov: Array<TimeValue>;
+    ipca: Array<TimeValue>;
+    sp500: Array<TimeValue>;
+};
+
+export type HistoryCoverage = {
+    /**
+     * First date with portfolio data in the range.
+     */
+    from?: string | null;
+    /**
+     * Holdings without price data (valued flat at their last known / manual price).
+     */
+    missing: Array<string>;
+    /**
+     * Benchmarks without data (`ibov`, `sp500`, `cdi`, `ipca`).
+     */
+    missing_benchmarks: Array<string>;
+};
+
 export type IdealWeekBlock = {
     category: string;
     created_at?: string;
@@ -1997,8 +2100,107 @@ export type IdealWeekResponse = {
     variance_by_category: Array<IdealWeekCategoryVariance>;
 };
 
+/**
+ * One committed import (`GET /api/finance/transactions/imports`).
+ */
+export type ImportBatch = {
+    /**
+     * Assets the import created (removed again by undo when nothing else uses them).
+     */
+    created_asset_ids: Array<string>;
+    created_at: string;
+    filename: string;
+    id: string;
+    kind: ImportBatchKind;
+    rows_duplicate: number;
+    rows_imported: number;
+    rows_skipped: number;
+    rows_total: number;
+    /**
+     * Transactions of this batch still in the ledger.
+     */
+    transactions_count?: number;
+};
+
+export type ImportBatchKind = 'b3_negociacao' | 'b3_movimentacao' | 'template';
+
+export type ImportNewAsset = {
+    asset_class: AssetClass;
+    currency: CurrencyCode;
+    name: string;
+    ticker: string;
+};
+
 export type ImportOutlineRequest = {
     outline_text: string;
+};
+
+/**
+ * Class and currency to use for a ticker the import would create.
+ */
+export type ImportOverride = {
+    asset_class?: AssetClass | null;
+    currency?: CurrencyCode | null;
+};
+
+export type ImportRow = {
+    date?: string | null;
+    kind?: TransactionKind | null;
+    price_cents?: number | null;
+    quantity?: string | null;
+    reason?: string | null;
+    /**
+     * 1-based line of the file (the header is a line too).
+     */
+    row: number;
+    status: ImportRowStatus;
+    ticker?: string | null;
+    total_cents?: number | null;
+};
+
+export type ImportRowStatus = 'new' | 'duplicate' | 'skipped' | 'error';
+
+export type ImportTotals = {
+    duplicate: number;
+    error: number;
+    new: number;
+    skipped: number;
+};
+
+/**
+ * `POST /api/finance/transactions/import`. The file is parsed, never stored.
+ */
+export type ImportTransactionsRequest = {
+    /**
+     * The `.xlsx` or `.csv` file, base64.
+     */
+    content_base64: string;
+    /**
+     * `true`: only report what would happen.
+     */
+    dry_run?: boolean;
+    filename: string;
+    /**
+     * Per ticker (upper case), for tickers the import creates.
+     */
+    overrides?: {
+        [key: string]: ImportOverride;
+    };
+};
+
+export type ImportTransactionsResponse = {
+    /**
+     * Set when the import was committed.
+     */
+    batch_id?: string | null;
+    dry_run: boolean;
+    /**
+     * The format recognised.
+     */
+    kind: ImportBatchKind;
+    new_assets: Array<ImportNewAsset>;
+    rows: Array<ImportRow>;
+    totals: ImportTotals;
 };
 
 export type ImportYoutubePlaylistRequest = {
@@ -2073,6 +2275,85 @@ export type LoginResponse = {
     session_token: string;
     token: string;
     user: User;
+};
+
+/**
+ * One OHLCV bar. `t` is unix seconds (daily bars: 00:00 UTC of the exchange-local date).
+ */
+export type MarketCandle = {
+    c: number;
+    h: number;
+    l: number;
+    o: number;
+    t: number;
+    v?: number | null;
+};
+
+/**
+ * `GET /api/finance/market/candles`.
+ */
+export type MarketCandlesResponse = {
+    as_of?: string | null;
+    candles: Array<MarketCandle>;
+    currency?: CurrencyCode | null;
+    events: Array<MarketEvent>;
+    /**
+     * `15m`, `1d` or `1wk` (weekly bars are aggregated from the daily ones).
+     */
+    interval: string;
+    /**
+     * The provider symbol the data belongs to (`PETR4.SA`, `BTC-BRL`, `^BVSP`, `BRL=X`;
+     * `TESOURO:<title>:<maturity>` for Tesouro Direto titles).
+     */
+    provider_symbol?: string | null;
+    range: string;
+    /**
+     * `yahoo`, `tesouro`, or `none` when nothing is stored for the symbol.
+     */
+    source: string;
+    /**
+     * The symbol asked for (an app symbol such as `PETR4`, or a provider symbol such as `^BVSP`).
+     */
+    symbol: string;
+};
+
+/**
+ * A dividend (`amount` per share, asset currency) or a split (`ratio` = numerator / denominator,
+ * e.g. 2 for a 2:1 split, 0.1 for a 1:10 reverse split).
+ */
+export type MarketEvent = {
+    amount?: number | null;
+    denominator?: number | null;
+    kind: MarketEventKind;
+    numerator?: number | null;
+    ratio?: number | null;
+    t: number;
+};
+
+export type MarketEventKind = 'dividend' | 'split';
+
+export type MarketRefreshFailure = {
+    error: string;
+    symbol: string;
+};
+
+export type MarketRefreshRequest = {
+    /**
+     * App or provider symbols; absent = every asset, benchmark and the USD/BRL rate.
+     */
+    symbols?: Array<string> | null;
+};
+
+/**
+ * `POST /api/finance/market/refresh`.
+ */
+export type MarketRefreshResponse = {
+    as_of: string;
+    failed: Array<MarketRefreshFailure>;
+    /**
+     * How many provider symbols were fetched successfully.
+     */
+    refreshed: number;
 };
 
 export type McpAutonomyTier = 'READ' | 'IMMEDIATE_UNDO' | 'REQUIRE_APPROVAL';
@@ -2183,17 +2464,102 @@ export type PortfolioAsset = {
     currency: CurrencyCode;
     current_price_cents: number;
     dividend_yield_pct?: string | null;
+    fi_index?: FixedIncomeIndex | null;
+    fi_maturity_date?: string | null;
+    /**
+     * % of CDI (`cdi`), real rate % a.a. over IPCA (`ipca`), or % a.a. (`prefixed`).
+     */
+    fi_rate_pct?: string | null;
+    fi_start_date?: string | null;
     id: string;
     in_portfolio: boolean;
     last_quote_at?: string | null;
     name: string;
     previous_close_cents?: number | null;
+    /**
+     * Market-data symbol (`PETR4.SA`, `BTC-BRL`, `VOO`); `None` = derived from the symbol, class
+     * and currency (see `/api/finance/market/candles`).
+     */
+    provider_symbol?: string | null;
     quantity: string;
     quote_source: string;
     symbol: string;
     target_weight_pct: string;
     thesis_md: string;
     updated_at: string;
+};
+
+/**
+ * `GET /api/finance/portfolio/history`.
+ */
+export type PortfolioHistoryResponse = {
+    /**
+     * No transactions: today's quantities are used for the whole range.
+     */
+    approximate: boolean;
+    as_of: string;
+    /**
+     * Indexed to 100 at the range start, in the base currency.
+     */
+    benchmarks: HistoryBenchmarks;
+    /**
+     * Σ quantity × split factor × OHLC × FX per day. `o`/`c` are exact sums; `h`/`l` sum each
+     * holding's high/low, so they are an upper/lower bound of the portfolio's intraday range.
+     */
+    candles: Array<ValueCandle>;
+    coverage: HistoryCoverage;
+    currency: CurrencyCode;
+    /**
+     * `1d`, or `1wk` when the range spans more than two years.
+     */
+    interval: string;
+    /**
+     * Net contributions to date (buys minus sell proceeds), base-currency cents.
+     */
+    invested: Array<TimeValue>;
+    range: string;
+    /**
+     * Time-weighted return index, 100 at the range start.
+     */
+    twr: Array<TimeValue>;
+};
+
+/**
+ * One holding (open, or closed with `closed: true`). Native amounts are cents of the asset's
+ * currency; `_base_` amounts are cents of the requested base currency (market value at today's
+ * FX, cost basis at the FX of each trade date).
+ */
+export type PortfolioPosition = {
+    asset_class: AssetClass;
+    asset_id: string;
+    avg_cost_cents: number;
+    closed: boolean;
+    cost_basis_base_cents: number;
+    cost_basis_cents: number;
+    currency: CurrencyCode;
+    day_change_pct?: number | null;
+    dividends_cents: number;
+    /**
+     * Whether the position comes from the ledger (else the asset's manual quantity and cost).
+     */
+    from_ledger: boolean;
+    market_value_base_cents: number;
+    market_value_cents: number;
+    name?: string | null;
+    price_cents: number;
+    /**
+     * `yahoo`, `tesouro`, `fixed_income`, `manual`, ... (where `price_cents` came from).
+     */
+    price_source: string;
+    quantity: string;
+    realized_pnl_cents: number;
+    symbol: string;
+    total_return_cents: number;
+    total_return_pct: number;
+    unrealized_pnl_base_cents: number;
+    unrealized_pnl_cents: number;
+    unrealized_pnl_pct: number;
+    weight_pct: number;
 };
 
 export type PortfolioSnapshot = {
@@ -2205,6 +2571,59 @@ export type PortfolioSnapshot = {
     snapshot_date: string;
     total_brl_cents: number;
     total_usd_cents: number;
+};
+
+/**
+ * One ledger entry. For `split` / `bonus` `quantity` is the shares added (or `split_ratio` new
+ * shares per old share); for `dividend` / `jcp` / `fee` the amount is `total_cents` (else
+ * `quantity × price_cents`).
+ */
+export type PortfolioTransaction = {
+    asset_id: string;
+    broker?: string | null;
+    created_at: string;
+    currency: CurrencyCode;
+    external_ref?: string | null;
+    fees_cents: number;
+    id: string;
+    import_batch_id?: string | null;
+    kind: TransactionKind;
+    notes: string;
+    price_cents?: number | null;
+    quantity: string;
+    source: TransactionSource;
+    split_ratio?: string | null;
+    /**
+     * The asset's symbol (joined, for display).
+     */
+    symbol?: string;
+    total_cents?: number | null;
+    trade_date: string;
+    updated_at: string;
+};
+
+export type PositionTotals = {
+    cost_basis_base_cents: number;
+    dividends_base_cents: number;
+    market_value_base_cents: number;
+    realized_pnl_base_cents: number;
+    total_return_base_cents: number;
+    total_return_pct: number;
+    unrealized_pnl_base_cents: number;
+};
+
+/**
+ * `GET /api/finance/portfolio/positions`.
+ */
+export type PositionsResponse = {
+    as_of: string;
+    currency: CurrencyCode;
+    /**
+     * BRL per 1 USD used for today's values.
+     */
+    fx_usd_brl: string;
+    positions: Array<PortfolioPosition>;
+    totals: PositionTotals;
 };
 
 export type Project = {
@@ -2743,6 +3162,11 @@ export type SystemEvent = {
     timestamp: string;
     type: 'portfolio_price_alert';
 } | {
+    reason: string;
+    symbols?: Array<string>;
+    timestamp: string;
+    type: 'portfolio_updated';
+} | {
     elapsed_pct: string;
     goal_id: string;
     pace_status: string;
@@ -2889,6 +3313,11 @@ export type TimeStatsResponse = {
     week_seconds: number;
 };
 
+export type TimeValue = {
+    t: number;
+    v: number;
+};
+
 export type TimerMode = 'stopwatch' | 'pomodoro_25_5' | 'pomodoro_50_10' | 'pomodoro_90_15' | 'pomodoro_custom';
 
 export type TodayCapacityMeter = {
@@ -2900,6 +3329,22 @@ export type TodayCapacityMeter = {
     remaining_minutes: number;
     utilization_pct: number;
 };
+
+export type TransactionKind = 'buy' | 'sell' | 'dividend' | 'jcp' | 'split' | 'bonus' | 'fee' | 'transfer_in' | 'transfer_out';
+
+export type TransactionListQuery = {
+    asset_id?: string | null;
+    /**
+     * Inclusive `YYYY-MM-DD`.
+     */
+    from?: string | null;
+    /**
+     * Inclusive `YYYY-MM-DD`.
+     */
+    to?: string | null;
+};
+
+export type TransactionSource = 'manual' | 'b3_import' | 'template_import';
 
 export type TriggerContext = 'any' | 'tap' | 'screen_open' | 'todo_done' | 'routine_done';
 
@@ -3098,10 +3543,18 @@ export type UpdatePortfolioAssetRequest = {
     currency?: CurrencyCode | null;
     current_price_cents?: number | null;
     dividend_yield_pct?: string | null;
+    fi_index?: FixedIncomeIndex | null;
+    fi_maturity_date?: string | null;
+    fi_rate_pct?: string | null;
+    fi_start_date?: string | null;
     in_portfolio?: boolean | null;
     is_watchlist?: boolean | null;
     name?: string | null;
     previous_close_cents?: number | null;
+    /**
+     * Absent = unchanged, `null` (or empty) = derive it again.
+     */
+    provider_symbol?: string | null;
     quantity?: string | null;
     symbol?: string | null;
     target_weight_pct?: string | null;
@@ -3199,6 +3652,21 @@ export type UpdateTaskStatusRequest = {
     status: TaskStatus;
 };
 
+/**
+ * `PATCH /api/finance/transactions/{id}`: absent fields stay; `null` clears the nullable ones.
+ */
+export type UpdateTransactionRequest = {
+    broker?: string | null;
+    fees_cents?: number | null;
+    kind?: TransactionKind | null;
+    notes?: string | null;
+    price_cents?: number | null;
+    quantity?: string | null;
+    split_ratio?: string | null;
+    total_cents?: number | null;
+    trade_date?: string | null;
+};
+
 export type UpdateWidgetRequest = {
     grid_rect?: GridRect | null;
     refresh_interval_seconds?: number | null;
@@ -3263,6 +3731,17 @@ export type User = {
 };
 
 export type UserRole = 'admin' | 'operator' | 'viewer';
+
+/**
+ * Portfolio value OHLC in base-currency cents.
+ */
+export type ValueCandle = {
+    c: number;
+    h: number;
+    l: number;
+    o: number;
+    t: number;
+};
 
 export type VaultEmbeddingRecord = {
     chunk_index: number;
@@ -5039,6 +5518,72 @@ export type GetFinanceAssetCandlesResponses = {
 
 export type GetFinanceAssetCandlesResponse = GetFinanceAssetCandlesResponses[keyof GetFinanceAssetCandlesResponses];
 
+export type GetMarketCandlesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * App symbol (PETR4, AAPL, BTC, a Tesouro title) or provider symbol (PETR4.SA, ^BVSP, ^GSPC, BRL=X)
+         */
+        symbol: string;
+        /**
+         * 15m | 1d | 1wk (default: 15m for 1D/7D, 1wk for 5Y/ALL, else 1d). 1wk is aggregated from daily bars; 15m falls back to 1d when no intraday bars are stored
+         */
+        interval?: string;
+        /**
+         * 1D | 7D | 1M | 6M | 1Y | YTD | 5Y | ALL (default 1M; 1D = the last session)
+         */
+        range?: string;
+    };
+    url: '/api/finance/market/candles';
+};
+
+export type GetMarketCandlesErrors = {
+    /**
+     * Missing symbol, unknown range or interval
+     */
+    400: ApiErrorBody;
+};
+
+export type GetMarketCandlesError = GetMarketCandlesErrors[keyof GetMarketCandlesErrors];
+
+export type GetMarketCandlesResponses = {
+    /**
+     * Stored candles (prices as numbers in the asset's currency), dividends and splits; `source: none` and no candles when nothing is stored
+     */
+    200: MarketCandlesResponse;
+};
+
+export type GetMarketCandlesResponse = GetMarketCandlesResponses[keyof GetMarketCandlesResponses];
+
+export type RefreshMarketDataData = {
+    /**
+     * Optional; `symbols` limits the refresh (app or provider symbols)
+     */
+    body: MarketRefreshRequest;
+    path?: never;
+    query?: never;
+    url: '/api/finance/market/refresh';
+};
+
+export type RefreshMarketDataErrors = {
+    /**
+     * market_data_disabled: MARKET_DATA_URL is unset
+     */
+    503: ApiErrorBody;
+};
+
+export type RefreshMarketDataError = RefreshMarketDataErrors[keyof RefreshMarketDataErrors];
+
+export type RefreshMarketDataResponses = {
+    /**
+     * Fetched now, ignoring exchange hours (also the daily CDI/IPCA/Tesouro passes when due)
+     */
+    200: MarketRefreshResponse;
+};
+
+export type RefreshMarketDataResponse = RefreshMarketDataResponses[keyof RefreshMarketDataResponses];
+
 export type ListMonthlyPlansData = {
     body?: never;
     path?: never;
@@ -5101,6 +5646,99 @@ export type UpsertMonthlyPlanResponses = {
 };
 
 export type UpsertMonthlyPlanResponse = UpsertMonthlyPlanResponses[keyof UpsertMonthlyPlanResponses];
+
+export type GetPortfolioAllocationHistoryData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 1M | 6M | 1Y (default) | YTD | ALL
+         */
+        range?: string;
+        /**
+         * Base currency BRL (default) or USD
+         */
+        currency?: string;
+        /**
+         * class (default; keyed like the retirement macro-class targets when set) or currency
+         */
+        by?: string;
+    };
+    url: '/api/finance/portfolio/allocation-history';
+};
+
+export type GetPortfolioAllocationHistoryErrors = {
+    /**
+     * Unknown range, currency or grouping
+     */
+    400: ApiErrorBody;
+};
+
+export type GetPortfolioAllocationHistoryError = GetPortfolioAllocationHistoryErrors[keyof GetPortfolioAllocationHistoryErrors];
+
+export type GetPortfolioAllocationHistoryResponses = {
+    /**
+     * Weekly weights and the targets
+     */
+    200: AllocationHistoryResponse;
+};
+
+export type GetPortfolioAllocationHistoryResponse = GetPortfolioAllocationHistoryResponses[keyof GetPortfolioAllocationHistoryResponses];
+
+export type GetPortfolioHistoryData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 1M | 6M | 1Y (default) | YTD | ALL (also 3M, 2Y, 5Y)
+         */
+        range?: string;
+        /**
+         * Base currency BRL (default) or USD
+         */
+        currency?: string;
+    };
+    url: '/api/finance/portfolio/history';
+};
+
+export type GetPortfolioHistoryErrors = {
+    /**
+     * Unknown range or currency
+     */
+    400: ApiErrorBody;
+};
+
+export type GetPortfolioHistoryError = GetPortfolioHistoryErrors[keyof GetPortfolioHistoryErrors];
+
+export type GetPortfolioHistoryResponses = {
+    /**
+     * Portfolio value candles in base-currency cents (Σ quantity × split factor × OHLC × FX per day; `h`/`l` sum the holdings' highs/lows, so they bound the real intraday range), the invested line, the TWR index and the IBOVESPA / S&P 500 / CDI / IPCA benchmarks indexed to 100
+     */
+    200: PortfolioHistoryResponse;
+};
+
+export type GetPortfolioHistoryResponse = GetPortfolioHistoryResponses[keyof GetPortfolioHistoryResponses];
+
+export type GetPortfolioPositionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Base currency BRL (default) or USD
+         */
+        currency?: string;
+    };
+    url: '/api/finance/portfolio/positions';
+};
+
+export type GetPortfolioPositionsResponses = {
+    /**
+     * Open and closed positions with P&L; base-currency cost basis uses the USD/BRL rate of each trade date, market value today's rate
+     */
+    200: PositionsResponse;
+};
+
+export type GetPortfolioPositionsResponse = GetPortfolioPositionsResponses[keyof GetPortfolioPositionsResponses];
 
 export type RefreshFinanceQuotesData = {
     body?: never;
@@ -5218,6 +5856,243 @@ export type CreatePortfolioSnapshotResponses = {
 };
 
 export type CreatePortfolioSnapshotResponse = CreatePortfolioSnapshotResponses[keyof CreatePortfolioSnapshotResponses];
+
+export type ListFinanceTransactionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this asset's transactions
+         */
+        asset_id?: string;
+        /**
+         * Trade date on or after (YYYY-MM-DD)
+         */
+        from?: string;
+        /**
+         * Trade date on or before (YYYY-MM-DD)
+         */
+        to?: string;
+    };
+    url: '/api/finance/transactions';
+};
+
+export type ListFinanceTransactionsResponses = {
+    /**
+     * Ledger entries, newest first
+     */
+    200: Array<PortfolioTransaction>;
+};
+
+export type ListFinanceTransactionsResponse = ListFinanceTransactionsResponses[keyof ListFinanceTransactionsResponses];
+
+export type CreateFinanceTransactionData = {
+    body: CreateTransactionRequest;
+    path?: never;
+    query?: never;
+    url: '/api/finance/transactions';
+};
+
+export type CreateFinanceTransactionErrors = {
+    /**
+     * Invalid kind/quantity/price, or a currency other than the asset's
+     */
+    400: ApiErrorBody;
+    /**
+     * Unknown asset: create it first
+     */
+    404: ApiErrorBody;
+};
+
+export type CreateFinanceTransactionError = CreateFinanceTransactionErrors[keyof CreateFinanceTransactionErrors];
+
+export type CreateFinanceTransactionResponses = {
+    /**
+     * Recorded; the asset's quantity and average cost are recomputed from its ledger (quantity 0 moves it to the watchlist)
+     */
+    201: PortfolioTransaction;
+};
+
+export type CreateFinanceTransactionResponse = CreateFinanceTransactionResponses[keyof CreateFinanceTransactionResponses];
+
+export type ImportFinanceTransactionsData = {
+    body: ImportTransactionsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/finance/transactions/import';
+};
+
+export type ImportFinanceTransactionsErrors = {
+    /**
+     * Invalid base64, unreadable or unrecognised file (B3 Negociação, B3 Movimentação or the template, as .xlsx or .csv)
+     */
+    400: ApiErrorBody;
+};
+
+export type ImportFinanceTransactionsError = ImportFinanceTransactionsErrors[keyof ImportFinanceTransactionsErrors];
+
+export type ImportFinanceTransactionsResponses = {
+    /**
+     * Per-row statuses (new / duplicate / skipped / error) and the assets the import creates; with `dry_run: false` the new rows are committed in one transaction (the file itself is never stored) and `batch_id` is set
+     */
+    200: ImportTransactionsResponse;
+};
+
+export type ImportFinanceTransactionsResponse = ImportFinanceTransactionsResponses[keyof ImportFinanceTransactionsResponses];
+
+export type ListFinanceImportBatchesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/transactions/imports';
+};
+
+export type ListFinanceImportBatchesResponses = {
+    /**
+     * Committed imports, newest first
+     */
+    200: Array<ImportBatch>;
+};
+
+export type ListFinanceImportBatchesResponse = ListFinanceImportBatchesResponses[keyof ListFinanceImportBatchesResponses];
+
+export type DeleteFinanceImportBatchData = {
+    body?: never;
+    path: {
+        /**
+         * Import batch UUID
+         */
+        batch_id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/imports/{batch_id}';
+};
+
+export type DeleteFinanceImportBatchErrors = {
+    /**
+     * Not found
+     */
+    404: ApiErrorBody;
+};
+
+export type DeleteFinanceImportBatchError = DeleteFinanceImportBatchErrors[keyof DeleteFinanceImportBatchErrors];
+
+export type DeleteFinanceImportBatchResponses = {
+    /**
+     * Undone: the batch's transactions are deleted, holdings recomputed, and assets it created removed when nothing else uses them
+     */
+    200: DeleteImportBatchResponse;
+};
+
+export type DeleteFinanceImportBatchResponse = DeleteFinanceImportBatchResponses[keyof DeleteFinanceImportBatchResponses];
+
+export type GetFinanceTransactionsTemplateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/transactions/template.csv';
+};
+
+export type GetFinanceTransactionsTemplateResponses = {
+    /**
+     * The generic import template: header `date,kind,symbol,quantity,price,fees,currency,broker,notes` and example rows (dates ISO or dd/MM/yyyy, decimal dot or comma, kinds = the ledger kinds)
+     */
+    200: string;
+};
+
+export type GetFinanceTransactionsTemplateResponse = GetFinanceTransactionsTemplateResponses[keyof GetFinanceTransactionsTemplateResponses];
+
+export type DeleteFinanceTransactionData = {
+    body?: never;
+    path: {
+        /**
+         * Transaction UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{id}';
+};
+
+export type DeleteFinanceTransactionErrors = {
+    /**
+     * Not found
+     */
+    404: ApiErrorBody;
+};
+
+export type DeleteFinanceTransactionError = DeleteFinanceTransactionErrors[keyof DeleteFinanceTransactionErrors];
+
+export type DeleteFinanceTransactionResponses = {
+    /**
+     * `{id, deleted: true}`; holdings recomputed
+     */
+    200: unknown;
+};
+
+export type GetFinanceTransactionData = {
+    body?: never;
+    path: {
+        /**
+         * Transaction UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{id}';
+};
+
+export type GetFinanceTransactionErrors = {
+    /**
+     * Not found
+     */
+    404: ApiErrorBody;
+};
+
+export type GetFinanceTransactionError = GetFinanceTransactionErrors[keyof GetFinanceTransactionErrors];
+
+export type GetFinanceTransactionResponses = {
+    /**
+     * Ledger entry
+     */
+    200: PortfolioTransaction;
+};
+
+export type GetFinanceTransactionResponse = GetFinanceTransactionResponses[keyof GetFinanceTransactionResponses];
+
+export type UpdateFinanceTransactionData = {
+    body: UpdateTransactionRequest;
+    path: {
+        /**
+         * Transaction UUID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{id}';
+};
+
+export type UpdateFinanceTransactionErrors = {
+    /**
+     * Invalid values
+     */
+    400: ApiErrorBody;
+    /**
+     * Not found
+     */
+    404: ApiErrorBody;
+};
+
+export type UpdateFinanceTransactionError = UpdateFinanceTransactionErrors[keyof UpdateFinanceTransactionErrors];
+
+export type UpdateFinanceTransactionResponses = {
+    /**
+     * Updated; holdings recomputed
+     */
+    200: PortfolioTransaction;
+};
+
+export type UpdateFinanceTransactionResponse = UpdateFinanceTransactionResponses[keyof UpdateFinanceTransactionResponses];
 
 export type ListGalleryAssetsData = {
     body?: never;

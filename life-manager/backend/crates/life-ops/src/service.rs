@@ -2,6 +2,7 @@
 //! the `SystemEvent` bus (`hermes_kit::EventBus`), the service-to-service `InternalEvent` bus,
 //! the clients of the other services (`Remotes`, see `crate::ports`) and `reqwest::Client`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use hermes_domain::{error::ApiError, events::SystemEvent, internal::InternalEvent};
@@ -9,7 +10,7 @@ use hermes_kit::{EventBus, InternalBus};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 
-use crate::{config::LifeOpsConfig, ports::Remotes, test_support::TestDb};
+use crate::{config::LifeOpsConfig, finance::MarketRuntime, ports::Remotes, test_support::TestDb};
 
 #[derive(Clone)]
 pub struct LifeOpsService {
@@ -24,6 +25,8 @@ pub struct LifeOpsService {
     /// in-process (the monolith has none).
     pub remotes: Remotes,
     pub http_client: reqwest::Client,
+    /// Market-data client state: request throttle and the refresh lock (`crate::finance::refresh`).
+    pub market: Arc<MarketRuntime>,
 }
 
 impl LifeOpsService {
@@ -41,7 +44,14 @@ impl LifeOpsService {
             internal: InternalBus::local(),
             remotes: Remotes::default(),
             http_client,
+            market: MarketRuntime::shared(),
         }
+    }
+
+    /// Uses `market` (tests: fast retries against a local mock server).
+    pub fn with_market_runtime(mut self, market: Arc<MarketRuntime>) -> Self {
+        self.market = market;
+        self
     }
 
     /// Uses `internal` instead of the in-process internal bus created by `new`.

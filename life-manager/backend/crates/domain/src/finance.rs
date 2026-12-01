@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::portfolio::FixedIncomeIndex;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema, sqlx::Type)]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +67,25 @@ pub struct PortfolioAsset {
     pub thesis_md: String,
     pub quote_source: String,
     pub last_quote_at: Option<DateTime<Utc>>,
+    /// Market-data symbol (`PETR4.SA`, `BTC-BRL`, `VOO`); `None` = derived from the symbol, class
+    /// and currency (see `/api/finance/market/candles`).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub provider_symbol: Option<String>,
+    /// Bank fixed income (CDB/LCI/LCA): how it grows. `None` for everything else.
+    #[sqlx(default)]
+    #[serde(default)]
+    pub fi_index: Option<FixedIncomeIndex>,
+    /// % of CDI (`cdi`), real rate % a.a. over IPCA (`ipca`), or % a.a. (`prefixed`).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub fi_rate_pct: Option<Decimal>,
+    #[sqlx(default)]
+    #[serde(default)]
+    pub fi_start_date: Option<NaiveDate>,
+    #[sqlx(default)]
+    #[serde(default)]
+    pub fi_maturity_date: Option<NaiveDate>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -128,6 +149,17 @@ pub struct CreatePortfolioAssetRequest {
     pub alert_high_cents: Option<i64>,
     #[serde(default)]
     pub thesis_md: String,
+    /// Market-data symbol override (else derived).
+    #[serde(default)]
+    pub provider_symbol: Option<String>,
+    #[serde(default)]
+    pub fi_index: Option<FixedIncomeIndex>,
+    #[serde(default)]
+    pub fi_rate_pct: Option<Decimal>,
+    #[serde(default)]
+    pub fi_start_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub fi_maturity_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema, JsonSchema)]
@@ -153,6 +185,27 @@ pub struct UpdatePortfolioAssetRequest {
     #[serde(alias = "alert_above_cents", alias = "price_alert_high_cents", alias = "max_price_cents")]
     pub alert_high_cents: Option<i64>,
     pub thesis_md: Option<String>,
+    /// Absent = unchanged, `null` (or empty) = derive it again.
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, nullable)]
+    #[schemars(with = "Option<String>")]
+    pub provider_symbol: Option<Option<String>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<FixedIncomeIndex>, nullable)]
+    #[schemars(with = "Option<FixedIncomeIndex>")]
+    pub fi_index: Option<Option<FixedIncomeIndex>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, nullable)]
+    #[schemars(with = "Option<Decimal>")]
+    pub fi_rate_pct: Option<Option<Decimal>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<NaiveDate>, nullable)]
+    #[schemars(with = "Option<NaiveDate>")]
+    pub fi_start_date: Option<Option<NaiveDate>>,
+    #[serde(default, deserialize_with = "crate::nullable::deserialize", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<NaiveDate>, nullable)]
+    #[schemars(with = "Option<NaiveDate>")]
+    pub fi_maturity_date: Option<Option<NaiveDate>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema)]

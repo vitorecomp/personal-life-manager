@@ -34,10 +34,13 @@ pub enum Role {
     GameAssetSeed,
     /// The character gallery's job worker (one AI character at a time, resumes after restarts).
     GalleryWorker,
+    /// The market-data worker: Yahoo candles and quotes, USD/BRL, CDI/IPCA (BCB), Tesouro Direto
+    /// prices, fixed-income accrual (`MARKET_REFRESH_SECS`).
+    MarketData,
 }
 
 impl Role {
-    pub const ALL: [Role; 10] = [
+    pub const ALL: [Role; 11] = [
         Role::AdminBootstrap,
         Role::EventFanIn,
         Role::ServerProber,
@@ -48,6 +51,7 @@ impl Role {
         Role::CheckinExport,
         Role::GameAssetSeed,
         Role::GalleryWorker,
+        Role::MarketData,
     ];
 
     /// Whether a process with this role must receive the `SystemEvent`s other processes emit.
@@ -149,6 +153,7 @@ impl ServiceTopology for Service {
             Service::Goals => &[Role::GoalRollups],
             Service::Courses => &[Role::StudyTime],
             Service::Routines => &[Role::CheckinExport],
+            Service::Finance => &[Role::MarketData],
             _ => &[],
         }
     }

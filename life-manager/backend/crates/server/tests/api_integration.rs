@@ -518,7 +518,7 @@ async fn f09_f10_hermes_gateway_chat_sse_and_mcp_autonomy_gate() {
     let (tools_status, tools_val) =
         send_json(&app, Method::GET, "/api/mcp/tools", None, None).await;
     assert_eq!(tools_status, StatusCode::OK);
-    assert_eq!(tools_val.as_array().unwrap().len(), 61);
+    assert_eq!(tools_val.as_array().unwrap().len(), 63);
 
     // Tier 2 (IMMEDIATE_UNDO): todos_create_task -> undo via /api/mcp/undo/{id}
     let (call_status, call_val) = send_json(

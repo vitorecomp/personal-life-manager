@@ -1,4 +1,4 @@
-//! The domain side of the MCP tools: what each of the 61 tools reads or changes, run by the
+//! The domain side of the MCP tools: what each of the 63 tools reads or changes, run by the
 //! service that owns the tool's domain (`POST /internal/mcp/tools`, or in-process in the monolith).
 //! The intelligence service keeps the catalog, the autonomy gate, approvals and the undo journal
 //! (`mcp_undo_actions`); it sends the owner the tool name, its arguments and the mode (READ, or a
@@ -44,6 +44,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{LifeOpsService, dashboards::validate_custom_sql_query};
+
+/// Most candles `finance_get_market_candles` returns.
+pub const MCP_MAX_CANDLES: usize = 400;
 
 /// The service that owns MCP domain `domain` (the catalog's `dashboards`, `todos`, `routines`,
 /// `goals`, `courses`, `finance`, `servers`).
@@ -350,6 +353,28 @@ impl LifeOpsService {
                 let req: FireSimulationRequest =
                     serde_json::from_value(args.clone()).unwrap_or_default();
                 let res = svc.simulate_retirement(req).await?;
+                Ok(serde_json::to_value(res)?)
+            }
+            "finance_get_positions" => {
+                let currency = args
+                    .get("currency")
+                    .or_else(|| args.get("base_currency"))
+                    .and_then(|v| serde_json::from_value::<CurrencyCode>(v.clone()).ok());
+                let res = svc.get_portfolio_positions(currency).await?;
+                Ok(serde_json::to_value(res)?)
+            }
+            "finance_get_market_candles" => {
+                let symbol = parse_str_arg(args, &["symbol", "ticker"])?;
+                let interval = args.get("interval").and_then(|v| v.as_str());
+                let range = args.get("range").and_then(|v| v.as_str()).unwrap_or("1M");
+                let mut res = svc.get_market_candles(symbol, interval, range).await?;
+                // Keep tool results small: the most recent candles only.
+                if res.candles.len() > MCP_MAX_CANDLES {
+                    res.candles.drain(..res.candles.len() - MCP_MAX_CANDLES);
+                }
+                if let Some(first) = res.candles.first().map(|c| c.t) {
+                    res.events.retain(|e| e.t >= first);
+                }
                 Ok(serde_json::to_value(res)?)
             }
             "finance_get_monthly_plan" => {

@@ -77,10 +77,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mcp_exposes_seven_life_ops_domains_and_all_61_tools() {
+    fn mcp_exposes_seven_life_ops_domains_and_all_63_tools() {
         assert_eq!(MCP_DOMAINS.len(), 7);
         let tools = build_all_mcp_tools();
-        assert_eq!(tools.len(), 61);
+        assert_eq!(tools.len(), 63);
         for domain in MCP_DOMAINS {
             let count = tools.iter().filter(|t| t.domain == domain).count();
             assert!(
@@ -136,7 +136,7 @@ mod tests {
             .unwrap();
         let list_json: Value = serde_json::from_slice(&list_bytes).unwrap();
         let tools_arr = list_json["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools_arr.len(), 61);
+        assert_eq!(tools_arr.len(), 63);
 
         // 2. READ tools across all 7 domains execute immediately without undo/approval records
         for read_tool in [

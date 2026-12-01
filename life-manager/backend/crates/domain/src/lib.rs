@@ -15,6 +15,7 @@ pub mod hermes;
 pub mod id;
 pub mod internal;
 pub mod nullable;
+pub mod portfolio;
 pub mod routines;
 pub mod servers;
 pub mod sync;
@@ -41,6 +42,7 @@ pub use id::{
     MOBILE_SYNC_TABLES, SYSTEM_VERSION, cents_to_decimal, is_mobile_sync_table, is_uuid_v7,
     new_uuid_v7,
 };
+pub use portfolio::*;
 pub use routines::*;
 pub use servers::*;
 pub use sync::*;
@@ -476,6 +478,11 @@ mod tests {
             thesis_md: String::new(),
             quote_source: "manual".to_string(),
             last_quote_at: None,
+            provider_symbol: None,
+            fi_index: None,
+            fi_rate_pct: None,
+            fi_start_date: None,
+            fi_maturity_date: None,
             created_at: now,
             updated_at: now,
         };

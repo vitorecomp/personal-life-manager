@@ -22,6 +22,15 @@ use uuid::Uuid;
 
 use crate::service::LifeOpsService;
 
+pub mod import;
+pub mod ledger;
+pub mod market;
+pub mod portfolio;
+pub mod refresh;
+pub mod symbols;
+
+pub use refresh::{MarketRuntime, spawn_market_data_worker};
+
 impl LifeOpsService {
     // =========================================================================
     // 1. Multi-Market Portfolio & Watchlist Assets CRUD
@@ -100,6 +109,8 @@ impl LifeOpsService {
             .map(|w| !w)
             .unwrap_or(req.in_portfolio);
         let id = req.id.unwrap_or_else(new_uuid_v7);
+        validate_fixed_income_terms(req.fi_rate_pct, req.fi_start_date, req.fi_maturity_date)?;
+        let provider_symbol = normalize_provider_symbol(req.provider_symbol.as_deref())?;
 
         let asset = sqlx::query_as::<_, PortfolioAsset>(
             r#"
@@ -107,9 +118,11 @@ impl LifeOpsService {
                 id, symbol, name, asset_class, currency, in_portfolio,
                 quantity, avg_cost_cents, current_price_cents, previous_close_cents,
                 dividend_yield_pct, target_weight_pct, alert_low_cents, alert_high_cents,
-                thesis_md, quote_source, last_quote_at
+                thesis_md, quote_source, last_quote_at,
+                provider_symbol, fi_index, fi_rate_pct, fi_start_date, fi_maturity_date
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'manual', NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'manual', NOW(),
+                    $16, $17, $18, $19, $20)
             RETURNING *
             "#,
         )
@@ -128,6 +141,11 @@ impl LifeOpsService {
         .bind(req.alert_low_cents)
         .bind(req.alert_high_cents)
         .bind(&req.thesis_md)
+        .bind(provider_symbol)
+        .bind(req.fi_index)
+        .bind(req.fi_rate_pct)
+        .bind(req.fi_start_date)
+        .bind(req.fi_maturity_date)
         .fetch_one(&self.pool)
         .await?;
 
@@ -171,6 +189,19 @@ impl LifeOpsService {
         let alert_low_cents = req.alert_low_cents.or(existing.alert_low_cents);
         let alert_high_cents = req.alert_high_cents.or(existing.alert_high_cents);
         let thesis_md = req.thesis_md.unwrap_or(existing.thesis_md);
+        let provider_symbol = match req.provider_symbol {
+            Some(value) => normalize_provider_symbol(value.as_deref())?,
+            None => existing.provider_symbol.clone(),
+        };
+        let fi_index = hermes_domain::nullable::apply(req.fi_index, existing.fi_index);
+        let fi_rate_pct = hermes_domain::nullable::apply(req.fi_rate_pct, existing.fi_rate_pct);
+        let fi_start_date = hermes_domain::nullable::apply(req.fi_start_date, existing.fi_start_date);
+        let fi_maturity_date =
+            hermes_domain::nullable::apply(req.fi_maturity_date, existing.fi_maturity_date);
+        validate_fixed_income_terms(fi_rate_pct, fi_start_date, fi_maturity_date)?;
+        // A price typed by the operator is a manual quote (it also overrides today's fixed-income
+        // accrual).
+        let manual_price = current_price_cents != existing.current_price_cents;
 
         validate_asset_numbers(
             quantity,
@@ -197,6 +228,13 @@ impl LifeOpsService {
                 alert_low_cents = $12,
                 alert_high_cents = $13,
                 thesis_md = $14,
+                provider_symbol = $15,
+                fi_index = $16,
+                fi_rate_pct = $17,
+                fi_start_date = $18,
+                fi_maturity_date = $19,
+                quote_source = CASE WHEN $20 THEN 'manual' ELSE quote_source END,
+                last_quote_at = CASE WHEN $20 THEN NOW() ELSE last_quote_at END,
                 updated_at = NOW()
             WHERE id = $1
             RETURNING *
@@ -216,8 +254,21 @@ impl LifeOpsService {
         .bind(alert_low_cents)
         .bind(alert_high_cents)
         .bind(thesis_md)
+        .bind(provider_symbol)
+        .bind(fi_index)
+        .bind(fi_rate_pct)
+        .bind(fi_start_date)
+        .bind(fi_maturity_date)
+        .bind(manual_price)
         .fetch_one(&self.pool)
         .await?;
+
+        // Holdings of an asset with a ledger come from it, whatever the form said.
+        let updated = if self.rederive_holdings_if_ledger(id).await? {
+            self.get_asset(id).await?
+        } else {
+            updated
+        };
 
         self.check_and_emit_price_alert(&updated);
         self.recalculate_linked_finance_goals();
@@ -276,6 +327,11 @@ impl LifeOpsService {
                     alert_low_cents: req.alert_low_cents,
                     alert_high_cents: req.alert_high_cents,
                     thesis_md: Some(req.thesis_md),
+                    provider_symbol: req.provider_symbol.map(Some),
+                    fi_index: req.fi_index.map(Some),
+                    fi_rate_pct: req.fi_rate_pct.map(Some),
+                    fi_start_date: req.fi_start_date.map(Some),
+                    fi_maturity_date: req.fi_maturity_date.map(Some),
                 },
             )
             .await
@@ -360,6 +416,15 @@ impl LifeOpsService {
                 "range_key must be one of '1D', '7D', '1M', '1Y', or 'ALL'",
             ));
         }
+        // Stored market data (Yahoo, Tesouro Direto) first.
+        if let Some((candles, source)) = self.stored_asset_candles(&asset, &normalized_range).await? {
+            return Ok(AssetCandlesResponse {
+                symbol: asset.symbol,
+                range_key: normalized_range,
+                quote_source: source,
+                candles,
+            });
+        }
         let history_row: Option<(serde_json::Value, String)> = sqlx::query_as(
             "SELECT candles_json, quote_source FROM asset_quote_history WHERE symbol = $1 AND range_key = $2",
         )
@@ -407,6 +472,17 @@ impl LifeOpsService {
     }
 
     pub async fn refresh_quotes_and_fx(&self) -> Result<QuoteRefreshResponse, ApiError> {
+        // With market data on, this is the same refresh as `POST /api/finance/market/refresh`.
+        if self.market_data_enabled() {
+            let result = self.refresh_market_data(None).await?;
+            let (fx_usd_brl, source) = self.get_cached_fx_usd_brl().await?;
+            return Ok(QuoteRefreshResponse {
+                refreshed_count: result.refreshed,
+                fx_usd_brl,
+                fx_source: source,
+                refreshed_at: result.as_of,
+            });
+        }
         let (mut fx_usd_brl, cached_source) = self.get_cached_fx_usd_brl().await?;
         let mut fx_source = if cached_source == "seeded" {
             "seeded".to_string()
@@ -1034,6 +1110,35 @@ fn validate_asset_numbers(
         ));
     }
     Ok(())
+}
+
+fn validate_fixed_income_terms(
+    rate_pct: Option<Decimal>,
+    start: Option<chrono::NaiveDate>,
+    maturity: Option<chrono::NaiveDate>,
+) -> Result<(), ApiError> {
+    if let Some(rate) = rate_pct
+        && (rate <= Decimal::from(-100) || rate > Decimal::from(1000))
+    {
+        return Err(ApiError::bad_request("fi_rate_pct must be between -100 and 1000"));
+    }
+    if let (Some(s), Some(m)) = (start, maturity)
+        && m < s
+    {
+        return Err(ApiError::bad_request("fi_maturity_date must not be before fi_start_date"));
+    }
+    Ok(())
+}
+
+/// Trimmed, upper-cased market-data symbol; empty = none (derive it).
+fn normalize_provider_symbol(raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if s.len() > 64 || s.chars().any(char::is_whitespace) {
+        return Err(ApiError::bad_request("provider_symbol must be at most 64 characters, without spaces"));
+    }
+    Ok(Some(s.to_ascii_uppercase()))
 }
 
 pub fn validate_month_key(month: &str) -> Result<String, ApiError> {

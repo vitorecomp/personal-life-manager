@@ -66,6 +66,15 @@ pub enum SystemEvent {
         direction: String,
         timestamp: DateTime<Utc>,
     },
+    /// Portfolio data changed without a user request in the same tab: market data refreshed
+    /// (prices, candles, FX, benchmark rates), ledger changes or an import (`reason`: `market_refresh`,
+    /// `ledger`, `import`). The web refetches its finance queries.
+    PortfolioUpdated {
+        reason: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        symbols: Vec<String>,
+        timestamp: DateTime<Utc>,
+    },
     GoalPaceAtRisk {
         goal_id: Uuid,
         title: String,

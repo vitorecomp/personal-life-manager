@@ -70,10 +70,12 @@ mod tests {
     async fn migrations_and_seeded_defaults_apply_and_verify_immediately() {
         let test_db = TestDb::new().await;
 
-        // 1. Verify all 47 application tables exist in public schema (36 + 0005's
+        // 1. Verify all 54 application tables exist in public schema (36 + 0005's
         // internal_service_secret + 0006's game_assets + 0007's agent_quests and session_meta +
         // 0008's guild_policy, guild_councils, guild_council_turns + 0009's game_asset_sources,
-        // gallery_credits, gallery_credit_log, gallery_jobs)
+        // gallery_credits, gallery_credit_log, gallery_jobs + 0010's market_candles, market_series,
+        // market_events, benchmark_rates, tesouro_prices, portfolio_import_batches,
+        // portfolio_transactions)
         let table_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.tables \
              WHERE table_schema = 'public' AND table_name != '_sqlx_migrations'",
@@ -81,7 +83,7 @@ mod tests {
         .fetch_one(&test_db.pool)
         .await
         .expect("count tables");
-        assert_eq!(table_count, 47, "Expected 47 application tables in public schema");
+        assert_eq!(table_count, 54, "Expected 54 application tables in public schema");
 
         // 2. Verify seeded operator password hash works immediately right after migration (before ensure_admin_user)
         let seeded_hash: String =
@@ -1656,6 +1658,11 @@ mod tests {
                 alert_low_cents: None,
                 alert_high_cents: None,
                 thesis_md: String::new(),
+                provider_symbol: None,
+                fi_index: None,
+                fi_rate_pct: None,
+                fi_start_date: None,
+                fi_maturity_date: None,
             })
             .await
             .unwrap();
@@ -2201,6 +2208,11 @@ mod tests {
                 alert_low_cents: Some(3500),
                 alert_high_cents: Some(3950), // Trigger high alert!
                 thesis_md: "Cash cow".to_string(),
+                provider_symbol: None,
+                fi_index: None,
+                fi_rate_pct: None,
+                fi_start_date: None,
+                fi_maturity_date: None,
             })
             .await
             .unwrap();
@@ -2223,6 +2235,11 @@ mod tests {
                 alert_low_cents: None,
                 alert_high_cents: None,
                 thesis_md: "Core S&P 500".to_string(),
+                provider_symbol: None,
+                fi_index: None,
+                fi_rate_pct: None,
+                fi_start_date: None,
+                fi_maturity_date: None,
             })
             .await
             .unwrap();
@@ -2245,6 +2262,11 @@ mod tests {
                 alert_low_cents: None,
                 alert_high_cents: None,
                 thesis_md: "Logistics FII".to_string(),
+                provider_symbol: None,
+                fi_index: None,
+                fi_rate_pct: None,
+                fi_start_date: None,
+                fi_maturity_date: None,
             })
             .await
             .unwrap();
@@ -2268,6 +2290,11 @@ mod tests {
                 alert_low_cents: None,
                 alert_high_cents: None,
                 thesis_md: "Watchlist only".to_string(),
+                provider_symbol: None,
+                fi_index: None,
+                fi_rate_pct: None,
+                fi_start_date: None,
+                fi_maturity_date: None,
             })
             .await
             .unwrap();

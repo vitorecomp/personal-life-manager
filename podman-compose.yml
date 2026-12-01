@@ -100,6 +100,16 @@ x-champion-env: &champion-env
   HERMES_CHAMPION_MODEL: ${HERMES_CHAMPION_MODEL:-}
   HERMES_CHAMPION_PROVIDER: ${HERMES_CHAMPION_PROVIDER:-}
 
+# Finance market data (see .env.example): only for the processes that run the market-data worker
+# and the finance routes (hermes-finance and the monolith). The provider URLs default to the public
+# Yahoo chart API, Banco Central's SGS and Tesouro Transparente's price file; an empty value in .env
+# turns that feed off.
+x-market-env: &market-env
+  MARKET_DATA_URL: ${MARKET_DATA_URL-https://query1.finance.yahoo.com}
+  BCB_SGS_URL: ${BCB_SGS_URL-https://api.bcb.gov.br}
+  TESOURO_PRICES_URL: ${TESOURO_PRICES_URL-https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/PrecoTaxaTesouroDireto.csv}
+  MARKET_REFRESH_SECS: ${MARKET_REFRESH_SECS:-900}
+
 # The operator account (seeded at startup by the platform).
 x-admin-env: &admin-env
   HERMES_ADMIN_USER: ${HERMES_ADMIN_USER:-operator}
@@ -264,12 +274,13 @@ services:
       <<: *healthcheck-timing
       test: "curl -fsS http://127.0.0.1:${PORT_PREFIX:-}8106/healthz || exit 1"
 
-  # finance (:8107): portfolio, quotes, monthly plans, FIRE.
+  # finance (:8107): portfolio, quotes, monthly plans, FIRE; the transactions ledger and imports; runs
+  # the market-data worker (Yahoo candles and quotes, USD/BRL, CDI/IPCA, Tesouro Direto prices).
   hermes-finance:
     <<: *hermes-service
     command: ["/app/server", "serve", "finance"]
     environment:
-      <<: *hermes-env
+      <<: [*hermes-env, *market-env]
       HERMES_SERVICE_PORT: ${PORT_PREFIX:-}8107
       DB_ROLE: svc_finance
     healthcheck:
@@ -351,7 +362,7 @@ services:
     profiles: ["mono"]
     container_name: hermes_os_server
     environment:
-      <<: [*hermes-env, *gateway-env, *admin-env, *nanobanana-env, *champion-env]
+      <<: [*hermes-env, *gateway-env, *admin-env, *nanobanana-env, *champion-env, *market-env]
       HERMES_SERVER_HOST: 0.0.0.0
       EVENT_BUS: local
       PORT: ${PORT_PREFIX:-}${HERMES_SERVER_PORT:-8080}

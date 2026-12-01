@@ -1,0 +1,7 @@
+Data do Negócio;Tipo de Movimentação;Mercado;Prazo/Vencimento;Instituição;Código de Negociação;Quantidade;Preço;Valor
+02/01/2024;Compra;Mercado à Vista;-;XP INVESTIMENTOS CCTVM S/A;PETR4;100;R$ 30,50;R$ 3.050,00
+02/01/2024;Compra;Mercado Fracionário;-;XP INVESTIMENTOS CCTVM S/A;PETR4F;7;R$ 30,50;R$ 213,50
+03/01/2024;Compra;Mercado à Vista;-;XP INVESTIMENTOS CCTVM S/A;HGLG11;1.000;R$ 160,12;R$ 160.120,00
+10/01/2024;Venda;Mercado à Vista;-;XP INVESTIMENTOS CCTVM S/A;PETR4;50;R$ 38,25;R$ 1.912,50
+11/01/2024;Compra;Opção de Compra;19/01/2024;XP INVESTIMENTOS CCTVM S/A;PETRA400;100;R$ 0,50;R$ 50,00
+12/01/2024;Compra;Mercado à Vista;-;XP INVESTIMENTOS CCTVM S/A;IVVB11;10;R$ 280,00;R$ 2.800,00

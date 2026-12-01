@@ -1,5 +1,5 @@
 //! Native Rust `/mcp` (`rmcp = "3.10.0"`) Streamable HTTP server exposing all 7 Life Ops
-//! domains (`61` tools across `dashboards`, `todos`, `routines`, `goals`, `courses`, `finance`, `servers`)
+//! domains (`63` tools across `dashboards`, `todos`, `routines`, `goals`, `courses`, `finance`, `servers`)
 //! and enforcing the 3-Tier Write Autonomy Gate (`READ`, `IMMEDIATE_UNDO`, `REQUIRE_APPROVAL`).
 //!
 //! This module owns the catalog, the gate, pending approvals and the undo journal
@@ -210,7 +210,7 @@ impl McpToolExecutionOutcome {
     }
 }
 
-/// Complete catalog of all 61 `/mcp` tools across the 7 Life Ops domains (`PROJECT.md §5`).
+/// Complete catalog of all 63 `/mcp` tools across the 7 Life Ops domains (`PROJECT.md §5`).
 pub fn mcp_tool_catalog() -> Vec<McpToolSpec> {
     vec![
         // ---------------------------------------------------------------------
@@ -886,7 +886,7 @@ pub fn mcp_tool_catalog() -> Vec<McpToolSpec> {
             }),
         },
         // ---------------------------------------------------------------------
-        // 6. finance (9 tools — ALL writes require approval!)
+        // 6. finance (11 tools — ALL writes require approval!)
         // ---------------------------------------------------------------------
         McpToolSpec {
             name: "finance_get_portfolio",
@@ -953,6 +953,33 @@ pub fn mcp_tool_catalog() -> Vec<McpToolSpec> {
                 "properties": {
                     "month": { "type": "string", "description": "YYYY-MM month key" }
                 }
+            }),
+        },
+        McpToolSpec {
+            name: "finance_get_positions",
+            domain: "finance",
+            tier: McpAutonomyTier::Read,
+            description: "Portfolio positions with P&L (cost basis, market value, unrealized/realized P&L, dividends, total return, weights; closed positions included) in BRL or USD.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "currency": { "type": "string", "enum": ["BRL", "USD"], "description": "Base currency (default BRL)" }
+                }
+            }),
+        },
+        McpToolSpec {
+            name: "finance_get_market_candles",
+            domain: "finance",
+            tier: McpAutonomyTier::Read,
+            description: "Stored OHLCV candles (Yahoo Finance, or Tesouro Direto prices) of an asset or benchmark symbol (PETR4, AAPL, BTC, ^BVSP, ^GSPC, BRL=X), with dividends and splits; at most 400 candles (the most recent).",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "symbol": { "type": "string", "description": "App symbol (PETR4) or provider symbol (PETR4.SA, ^BVSP)" },
+                    "interval": { "type": "string", "enum": ["15m", "1d", "1wk"] },
+                    "range": { "type": "string", "enum": ["1D", "7D", "1M", "6M", "1Y", "YTD", "5Y", "ALL"] }
+                },
+                "required": ["symbol"]
             }),
         },
         McpToolSpec {

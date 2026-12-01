@@ -393,6 +393,13 @@ fn write_statements_match_the_ownership_map() {
         ("life-ops/src/goals.rs".into(), Some(Service::Goals)),
         ("life-ops/src/courses.rs".into(), Some(Service::Courses)),
         ("life-ops/src/finance.rs".into(), Some(Service::Finance)),
+        ("life-ops/src/finance/import.rs".into(), Some(Service::Finance)),
+        ("life-ops/src/finance/ledger.rs".into(), Some(Service::Finance)),
+        ("life-ops/src/finance/portfolio.rs".into(), Some(Service::Finance)),
+        ("life-ops/src/finance/refresh.rs".into(), Some(Service::Finance)),
+        // Pure finance helpers: no write statements.
+        ("life-ops/src/finance/market.rs".into(), None),
+        ("life-ops/src/finance/symbols.rs".into(), None),
         (
             "life-ops/src/dashboards.rs".into(),
             Some(Service::Dashboards),
@@ -443,6 +450,16 @@ fn write_statements_match_the_ownership_map() {
                 owners.push((format!("{dir}/{name}"), None));
             }
         }
+    }
+    // Every finance submodule is classified too.
+    for entry in std::fs::read_dir(crates.join("life-ops/src/finance")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let rel = format!("life-ops/src/finance/{name}");
+        assert!(
+            owners.iter().any(|(p, _)| *p == rel),
+            "classify {rel} in write_statements_match_the_ownership_map"
+        );
     }
     // Every life-ops module is classified (a new one must be added above).
     for entry in std::fs::read_dir(crates.join("life-ops/src")).unwrap() {

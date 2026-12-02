@@ -142,11 +142,17 @@ the Vite dev server with HMR on `http://localhost:${PORT_PREFIX}5173`.
 ./scripts/dev.sh ps              # any other podman-compose command, with the dev files
 ./scripts/dev.sh release         # switch to the release split stack
 ./scripts/dev.sh mono            # switch to the release monolith (rollback)
+./scripts/dev.sh --hermes        # start only hermes and silverbullet
 ```
 Each switch first removes the containers of the compose project that the target layout doesn't define
 (the split services and the edge, or the monolith and the Vite server), so the web port, the knight
 scheduler and the server prober never run twice. podman-compose 1.6's own `--remove-orphans` can't do
 this. Postgres, Redis, hermes and silverbullet are part of every layout and keep running. Extra
 arguments after `release` or `mono` go to `podman-compose up -d` (e.g. `--force-recreate`).
+
+`--hermes` starts only the Hermes Agent (`hermes`) and SilverBullet (`silverbullet`, after the one-shot
+`silverbullet-libs`), without the app, Postgres or Redis. It isn't a layout switch: it starts nothing
+else and removes nothing, so it also works beside whichever layout is running. Extra arguments go to
+`podman-compose up -d` too (`./scripts/dev.sh --hermes --force-recreate` after editing `.env`).
 
 It reads `PORT_PREFIX` and `HERMES_SERVER_PORT` from the shell or `.env` only to print the URLs.

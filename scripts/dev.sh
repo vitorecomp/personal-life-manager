@@ -9,6 +9,7 @@ set -euo pipefail
 #   ./scripts/dev.sh logs         follow the hermes-server and web logs
 #   ./scripts/dev.sh release      switch to the release split stack (podman-compose.yml)
 #   ./scripts/dev.sh mono         switch to the release monolith, the rollback (podman-compose.mono.yml)
+#   ./scripts/dev.sh --hermes     start only hermes and silverbullet (no app, database or Redis)
 #   ./scripts/dev.sh <command>    any other podman-compose command, with the dev files (ps, restart web, down...)
 #
 # Each switch first removes the containers the new layout doesn't define (the split services and the
@@ -92,6 +93,18 @@ case "${1:-up}" in
         echo
         echo "monolith:       $(edge_url)  (hermes-server, the release image)"
         echo "back to split:  ./scripts/dev.sh release"
+        ;;
+    --hermes)
+        # Only the agent and the vault editor: no layout switch, nothing else is started or removed.
+        shift
+        podman-compose "${RELEASE_FILES[@]}" up -d hermes silverbullet-libs silverbullet "$@"
+        prefix="$(env_value PORT_PREFIX "")"
+        echo
+        echo "hermes API:     http://localhost:${prefix}8642/v1"
+        echo "hermes UI:      http://localhost:${prefix}9119  (dashboard)"
+        echo "hermes chat:    podman exec -it hermes hermes"
+        echo "silverbullet:   http://localhost:${prefix}3010"
+        echo "logs:           ./scripts/dev.sh logs hermes silverbullet"
         ;;
     logs)
         shift

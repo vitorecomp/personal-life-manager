@@ -116,6 +116,10 @@ The stack has three layouts, switched with `./scripts/dev.sh` (each switch first
 
 # Follow the hermes-server and web logs; any other argument goes to podman-compose with the dev files
 ./scripts/dev.sh logs
+
+# Only the Hermes Agent and SilverBullet (plus the one-shot silverbullet-libs): no app, postgres or redis,
+# and no layout switch, so nothing else is started or removed. Extra arguments go to `up -d`.
+./scripts/dev.sh --hermes
 ```
 - A plain `podman-compose up -d` while the monolith (`hermes-server`) is still running leaves it holding the web port, so the edge can't start: switch with `./scripts/dev.sh release`.
 - A migration applied by a newer image makes older images refuse to start on that database. To roll back, run `./scripts/dev.sh mono` with the same (new) image instead of an older one.

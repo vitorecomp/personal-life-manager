@@ -139,6 +139,7 @@ proxy still defaults to `:8080` and the e2e suite ignores it.
 ./scripts/dev.sh          # podman-compose -f podman-compose.yml -f podman-compose.dev.yml up -d
 ./scripts/dev.sh logs     # follow hermes-server and web
 ./scripts/dev.sh release  # back to the release split stack
+./scripts/dev.sh --hermes # only hermes and silverbullet (no app, database or Redis)
 ```
 `podman-compose.dev.yml` runs the monolith instead of the split services (they and the edge are
 parked under the `split` profile, so the web port, the knight scheduler and the server prober never

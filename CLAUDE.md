@@ -35,6 +35,7 @@ systemctl --user enable --now podman-restart.service   # once: restart `unless-s
 ./scripts/dev.sh logs                 # follow hermes-server and web; other args go to podman-compose with both files
 ./scripts/dev.sh release              # the split stack (podman-compose.yml)
 ./scripts/dev.sh mono                 # rollback: the release image as the monolith (-f podman-compose.yml -f podman-compose.mono.yml)
+./scripts/dev.sh --hermes             # only hermes + silverbullet (no app, postgres or redis); removes nothing
 ```
 Each switch first removes the containers the target layout doesn't define (podman-compose 1.6's `--remove-orphans` can't). A plain `podman-compose up -d` while the monolith runs leaves it holding the port: use `./scripts/dev.sh release`. A database migrated by a newer image refuses older images, so roll back with `./scripts/dev.sh mono` on the same image, not an older one.
 
